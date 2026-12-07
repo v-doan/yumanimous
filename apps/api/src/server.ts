@@ -16,6 +16,7 @@ const server = await createServer({
   readerDatabaseUrl: config.readerDatabaseUrl,
   runMigrations: config.runMigrations,
   spoonacularApiKey: config.spoonacularApiKey,
+  googlePlacesApiKey: config.googlePlacesApiKey,
   webOrigin: config.webOrigin,
   publicOrigin: config.publicOrigin,
   staticDir: config.staticDir,
@@ -41,6 +42,7 @@ console.log(
 );
 console.log(
   `  recipes:  ${config.spoonacularApiKey ? 'Spoonacular (cached pool)' : 'hard-coded deck (no SPOONACULAR_API_KEY)'}`,
+  `  eat out:  ${config.googlePlacesApiKey ? 'Google Places (daily caps on)' : 'off (no GOOGLE_PLACES_API_KEY)'}`,
 );
 
 console.log(

@@ -86,6 +86,51 @@ describe.skipIf(!databaseUrl)('Postgres-specific guarantees', () => {
     }
   });
 
+  it('keeps an eat-out place across reloads, and drops restaurant cards with the session', async () => {
+    const restaurant: Card = {
+      id: 'gplace:Fake1',
+      title: 'Place 1',
+      tags: ['Thai'],
+      blurb: 'Thai Restaurant · 1 Example St',
+      place: {
+        placeId: 'Fake1',
+        mapsUrl: 'https://maps.google.com/?cid=1',
+        address: '1 Example St',
+      },
+    };
+    const service = new SessionService({
+      store: new PostgresSessionStore(db.pool),
+      deckSource: { mode: 'cook-in', buildDeck: async () => [] },
+      placesDeckSource: { mode: 'eat-out', buildDeck: async () => [restaurant] },
+    });
+    const host = await service.create({ hostName: 'Vy', matchRule: 'everyone', mode: 'eat-out' });
+    await service.setPlace(host.code, host.memberId, {
+      where: { kind: 'area', text: 'Testville' },
+      radiusKm: 1,
+      openNow: false,
+    });
+    await service.start(host.code, host.memberId);
+
+    // A fresh store instance: everything comes back from Postgres.
+    const reloaded = await new PostgresSessionStore(db.pool).get(host.code);
+    expect(reloaded?.mode).toBe('eat-out');
+    expect(reloaded?.place).toEqual({
+      where: { kind: 'area', text: 'Testville' },
+      radiusKm: 1,
+      openNow: false,
+    });
+    expect(reloaded?.deck[0]?.place?.placeId).toBe('Fake1');
+
+    // Google's terms: no restaurant content once no session uses it.
+    await service.removeMember(host.code, host.memberId);
+    const { rows } = await db.pool.query(
+      `SELECT count(*)::int AS n FROM cards WHERE source = 'gplace'`,
+    );
+    expect(rows[0].n).toBe(0);
+    const places = await db.pool.query('SELECT count(*)::int AS n FROM session_places');
+    expect(places.rows[0].n).toBe(0);
+  });
+
   // Regression: AI blurbs used to live only in the first broadcast, because a session
   // stored references into the shared catalog, which already had the template text.
   it('each session keeps its own copy of a card, so AI blurbs survive reloads', async () => {

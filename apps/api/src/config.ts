@@ -12,6 +12,7 @@ const EnvSchema = z.object({
   DATABASE_READER_URL: z.string().optional(),
   // Recipe API; without it decks come from the cache or the hard-coded recipes.
   SPOONACULAR_API_KEY: z.string().optional(),
+  GOOGLE_PLACES_API_KEY: z.string().optional(),
   // AI deck building (Phase 6). The Agent SDK reads the key itself.
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z.string().default('claude-haiku-5-5'),
@@ -40,6 +41,8 @@ export interface Config {
   databaseUrl: string | undefined;
   readerDatabaseUrl: string | undefined;
   spoonacularApiKey: string | undefined;
+  /** Eat-out mode is offered only with this key. */
+  googlePlacesApiKey: string | undefined;
   ai:
     | { model: string; monthlyBudgetUsd: number; dailyBudgetUsd?: number; trace: boolean }
     | undefined;
@@ -103,6 +106,7 @@ export function loadConfig(raw: NodeJS.ProcessEnv): Config {
     databaseUrl,
     readerDatabaseUrl,
     spoonacularApiKey: blank(env.SPOONACULAR_API_KEY),
+    googlePlacesApiKey: blank(env.GOOGLE_PLACES_API_KEY),
     ai: anthropic
       ? {
           model: env.AI_MODEL,

@@ -4,6 +4,8 @@ import {
   HardFiltersSchema,
   MemberPreferencesSchema,
   PastRoundSchema,
+  PlaceSummarySchema,
+  SessionPlaceSchema,
   ShoppingListSchema,
   SuggestionSchema,
   type Card,
@@ -52,6 +54,7 @@ export class PostgresSessionStore implements SessionStore {
 
       await writeDeck(db, session.code, session.deck);
       for (const member of session.members) await insertMember(db, session.code, member);
+      if (session.place || session.placeSummaries.length) await writePlace(db, session);
       return true;
     });
   }
@@ -71,6 +74,7 @@ export class PostgresSessionStore implements SessionStore {
 
   async delete(code: string) {
     await this.pool.query('DELETE FROM sessions WHERE code = $1', [code]);
+    await purgeUnusedPlaces(this.pool);
   }
 
   async count() {
@@ -182,6 +186,11 @@ async function load(db: Queryable, code: string, forUpdate: boolean) {
     'SELECT list FROM shopping_lists WHERE session_code = $1 ORDER BY card_id',
     [code],
   );
+  const places = await db.query<{ place: unknown; summaries: unknown }>(
+    'SELECT place, summaries FROM session_places WHERE session_code = $1',
+    [code],
+  );
+  const placeRow = places.rows[0];
 
   const stored: StoredSession = {
     code: row.code,
@@ -216,9 +225,30 @@ async function load(db: Queryable, code: string, forUpdate: boolean) {
     round: row.round,
     pastRounds: PastRoundSchema.array().parse(row.past_rounds),
     rebuilds: row.rebuilds,
+    place: placeRow?.place ? SessionPlaceSchema.parse(placeRow.place) : null,
+    placeSummaries: PlaceSummarySchema.array().parse(placeRow?.summaries ?? []),
     updatedAt: row.updated_at.getTime(),
   };
   return stored;
+}
+
+async function writePlace(db: Queryable, s: StoredSession) {
+  await db.query(
+    `INSERT INTO session_places (session_code, place, summaries) VALUES ($1, $2, $3)
+     ON CONFLICT (session_code) DO UPDATE SET place = excluded.place, summaries = excluded.summaries`,
+    [s.code, s.place, JSON.stringify(s.placeSummaries)],
+  );
+}
+
+/**
+ * Google's terms allow keeping place IDs only, so restaurant cards leave the shared
+ * card catalog as soon as no session uses them (a deck rebuilt, a session deleted).
+ */
+async function purgeUnusedPlaces(db: Queryable) {
+  await db.query(
+    `DELETE FROM cards c WHERE c.source = 'gplace'
+       AND NOT EXISTS (SELECT 1 FROM session_cards sc WHERE sc.card_id = c.id)`,
+  );
 }
 
 async function writeDeck(db: Queryable, code: string, deck: Card[]) {
@@ -290,6 +320,13 @@ async function persistDiff(db: pg.PoolClient, before: StoredSession, after: Stor
     ],
   );
 
+  if (
+    !sameJson(before.place, after.place) ||
+    !sameJson(before.placeSummaries, after.placeSummaries)
+  ) {
+    await writePlace(db, after);
+  }
+
   // Shopping lists: small JSON documents, written whole when they change.
   const oldLists = new Map(before.shoppingLists.map((l) => [l.cardId, l]));
   const newListIds = new Set(after.shoppingLists.map((l) => l.cardId));
@@ -317,6 +354,7 @@ async function persistDiff(db: pg.PoolClient, before: StoredSession, after: Stor
   if (!sameJson(before.deck, after.deck)) {
     await db.query('DELETE FROM session_cards WHERE session_code = $1', [after.code]);
     await writeDeck(db, after.code, after.deck);
+    await purgeUnusedPlaces(db);
   }
 
   const beforeMembers = new Map(before.members.map((m) => [m.id, m]));

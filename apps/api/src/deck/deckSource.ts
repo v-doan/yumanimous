@@ -3,6 +3,7 @@ import {
   type Card,
   type GroupPreferences,
   type SessionMode,
+  type SessionPlace,
 } from '@yumanimous/shared';
 import { staticRecipes } from './staticRecipes.js';
 
@@ -42,6 +43,8 @@ export interface DeckBuildContext {
   excludeCardIds?: string[];
   /** Which round the deck is for (1 for the first deck). */
   round?: number;
+  /** Phase 10, eat-out: where to look for restaurants. */
+  place?: SessionPlace;
 }
 
 /** Fewer unseen cards than this and a round would be too short: repeats are allowed. */

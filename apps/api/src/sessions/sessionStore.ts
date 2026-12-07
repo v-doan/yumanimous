@@ -5,7 +5,9 @@ import type {
   MemberPreferences,
   MatchRuleId,
   PastRound,
+  PlaceSummary,
   SessionMode,
+  SessionPlace,
   SessionStatus,
   ShoppingList,
   Suggestion,
@@ -52,6 +54,10 @@ export interface StoredSession {
   pastRounds: PastRound[];
   /** Phase 9: how many times the host rebuilt the deck (capped; each is an AI run). */
   rebuilds: number;
+  /** Phase 10, eat-out: where to look (set by the host in the lobby); null otherwise. */
+  place: SessionPlace | null;
+  /** Phase 10, eat-out: match summaries fetched from Google, kept for the session only. */
+  placeSummaries: PlaceSummary[];
   updatedAt: number;
 }
 

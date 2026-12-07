@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SessionCodeSchema, type SessionView } from './session.js';
+import { SessionCodeSchema, type SessionPlace, type SessionView } from './session.js';
 import type { MemberPreferences } from './preferences.js';
 import type { SwipeInput } from './swipe.js';
 import type { CreateShoppingList, SetShoppingServings, ToggleShoppingLine } from './followUps.js';
@@ -52,7 +52,14 @@ export interface ClientToServerEvents {
    * and build a fresh deck that learns from it. Same people, rules and link.
    */
   'session:replay': (ack: Ack) => void;
+  /** Host only, eat-out: where to look for restaurants (used by the next deck build). */
+  'session:place': (place: SessionPlace, ack: Ack) => void;
+  /** Anyone, for a matched (or accepted) restaurant: fetch its summary card. */
+  'place:summary': (input: PlaceSummaryRequest, ack: Ack) => void;
 }
+
+export const PlaceSummaryRequestSchema = z.object({ cardId: z.string().min(1).max(220) });
+export type PlaceSummaryRequest = z.infer<typeof PlaceSummaryRequestSchema>;
 
 export interface ServerToClientEvents {
   'session:state': (view: SessionView) => void;

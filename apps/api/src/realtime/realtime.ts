@@ -5,6 +5,8 @@ import {
   CreateShoppingListSchema,
   MemberPreferencesSchema,
   SetShoppingServingsSchema,
+  PlaceSummaryRequestSchema,
+  SessionPlaceSchema,
   ToggleShoppingLineSchema,
   SocketAuthSchema,
   SwipeInputSchema,
@@ -194,6 +196,23 @@ export function attachRealtime(
       handle(async () => {
         allow(others, true);
         await service.playAgain(code, memberId);
+      }),
+    );
+    socket.on(
+      'session:place',
+      handle(async (input: unknown) => {
+        allow(others);
+        // Coordinates are rounded again by the schema: a precise location is never kept.
+        await service.setPlace(code, memberId, SessionPlaceSchema.parse(input));
+      }),
+    );
+    socket.on(
+      'place:summary',
+      handle(async (input: unknown) => {
+        // A Google call: counted like the other quota-spending actions.
+        allow(others, true);
+        const { cardId } = PlaceSummaryRequestSchema.parse(input);
+        await service.placeSummary(code, memberId, cardId);
       }),
     );
 

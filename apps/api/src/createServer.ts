@@ -17,6 +17,10 @@ import { RecipeDeckSource } from './deck/recipeDeckSource.js';
 import { createApp } from './http/app.js';
 import { attachRealtime } from './realtime/realtime.js';
 import { createRecipesServer, SpoonacularClient } from '@yumanimous/mcp-recipes';
+import { GooglePlacesClient } from '@yumanimous/mcp-places';
+import { PlacesDeckSource } from './deck/placesDeckSource.js';
+import { Places } from './places/places.js';
+import { InMemoryPlacesBudget, PostgresPlacesBudget } from './places/placesBudget.js';
 import { AiRunner } from './ai/aiRunner.js';
 import { ClaudeFollowUpAgent } from './ai/followUpAgents.js';
 import { FollowUpService, type FollowUps } from './followUps/followUps.js';
@@ -64,6 +68,10 @@ export interface ServerOptions {
   graceMs?: number;
   /** How often to look for members past the grace period. */
   presenceSweepMs?: number;
+  /** Phase 10: Google Places (New) key. Without it, eat-out isn't offered. */
+  googlePlacesApiKey?: string | undefined;
+  /** Test override: a Places client (e.g. with a fake fetch) instead of the real one. */
+  placesClient?: GooglePlacesClient;
   /** Test overrides. */
   store?: SessionStore;
   deckSource?: DeckSource;
@@ -80,6 +88,8 @@ export async function createServer({
   port,
   databaseUrl,
   spoonacularApiKey,
+  googlePlacesApiKey,
+  placesClient,
   webOrigin,
   ai,
   debugRoutes = false,
@@ -163,10 +173,21 @@ export async function createServer({
       ai: followUpAi,
     });
 
+  // Phase 10: eat-out. Every Google call goes through `Places`, which takes a unit
+  // of today's budget first (Postgres-backed, so restarts don't reset it).
+  const google =
+    placesClient ??
+    (googlePlacesApiKey ? new GooglePlacesClient({ apiKey: googlePlacesApiKey }) : null);
+  const places = google
+    ? new Places(google, pool ? new PostgresPlacesBudget(pool) : new InMemoryPlacesBudget())
+    : null;
+  const placesDeckSource = places ? new PlacesDeckSource({ places }) : null;
+
   const service = new SessionService({
     store,
     deckSource,
     followUps,
+    ...(places && placesDeckSource ? { places, placesDeckSource } : {}),
     caps: { maxActiveSessions: limits?.maxActiveSessions ?? null },
     ...(now ? { now } : {}),
   });
@@ -175,6 +196,7 @@ export async function createServer({
   await service.markAllOffline();
 
   const app = createApp(service, {
+    modes: places ? ['cook-in', 'eat-out'] : ['cook-in'],
     webOrigin,
     debug: debugRoutes && aiLog && budget ? { aiLog, budget } : undefined,
     limits,

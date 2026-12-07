@@ -34,5 +34,7 @@ export const sessionView = (overrides: Partial<SessionView> = {}): SessionView =
   mediating: false,
   round: 1,
   canPlayAgain: false,
+  place: null,
+  placeSummaries: [],
   ...overrides,
 });

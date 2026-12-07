@@ -9,6 +9,7 @@ import {
   JoinSessionRequestSchema,
   SessionCodeSchema,
   type ApiError,
+  type SessionMode,
 } from '@yumanimous/shared';
 import type { AiCallLog, BudgetGuard } from '../ai/aiCallLog.js';
 import type { Limits } from '../security/limits.js';
@@ -35,6 +36,8 @@ const STATUS_BY_ERROR: Record<SessionErrorCode, number> = {
 };
 
 export interface AppOptions {
+  /** Which modes this deployment offers (eat-out needs a Places key). */
+  modes?: SessionMode[];
   /** Allowed browser origin when the web app is hosted elsewhere. */
   webOrigin?: string | undefined;
   /** Development only: AI cost and latency for the debug page. */
@@ -60,11 +63,24 @@ export interface AppOptions {
  * Where images may load from: Spoonacular's CDN (recipe photos) and Unsplash (the
  * hard-coded deck). Everything else must come from the site itself.
  */
-const IMAGE_HOSTS = ['https://img.spoonacular.com', 'https://images.unsplash.com'];
+const IMAGE_HOSTS = [
+  'https://img.spoonacular.com',
+  'https://images.unsplash.com',
+  // Eat-out photos: Google serves them from here (see /api/sessions/:code/photos).
+  'https://lh3.googleusercontent.com',
+];
 
 export function createApp(
   service: SessionService,
-  { webOrigin, debug, limits, trustedProxies = 0, staticDir, publicOrigin }: AppOptions = {},
+  {
+    modes = ['cook-in'],
+    webOrigin,
+    debug,
+    limits,
+    trustedProxies = 0,
+    staticDir,
+    publicOrigin,
+  }: AppOptions = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -75,7 +91,8 @@ export function createApp(
     // The app needs no powerful browser features; switch them all off.
     res.setHeader(
       'Permissions-Policy',
-      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), ' +
+      // Geolocation for this site only: the eat-out host's "Use my location".
+      'camera=(), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), ' +
         'magnetometer=(), gyroscope=(), accelerometer=(), display-capture=(), browsing-topics=()',
     );
     next();
@@ -109,6 +126,36 @@ export function createApp(
         })
       : (_req, _res, next) => next();
   const MINUTE = 60_000;
+
+  /** What this deployment offers, so the home screen only shows working modes. */
+  app.get('/api/modes', (_req, res) => {
+    res.json({ modes });
+  });
+
+  /**
+   * Eat-out card photos. The browser asks here (same origin, no key); the server gets
+   * a short-lived image URL from Google, counted against today's photo budget, and
+   * redirects to it. No photo (or no budget left): 404, and the card shows its
+   * placeholder. Only cards of this session's deck can be asked for.
+   */
+  app.get(
+    '/api/sessions/:code/photos/:cardId',
+    limit(limits?.previewPerMin ?? 0, MINUTE),
+    async (req, res) => {
+      const code = parseCode(req.params.code);
+      const cardId = typeof req.params.cardId === 'string' ? req.params.cardId : '';
+      const url = /^gplace:[\w-]{1,200}$/.test(cardId)
+        ? await service.photoUrl(code, cardId)
+        : null;
+      if (!url) {
+        sendError(res, 404, { error: 'not_found', message: 'No photo' });
+        return;
+      }
+      // The same phone may show the card again: let it reuse the redirect for a while.
+      res.setHeader('Cache-Control', 'private, max-age=1800');
+      res.redirect(302, url);
+    },
+  );
 
   /** Host creates a session. The response holds the host's rejoin token. */
   app.post('/api/sessions', limit(limits?.createPerHour ?? 0, 60 * MINUTE), async (req, res) => {

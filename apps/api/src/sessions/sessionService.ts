@@ -2,6 +2,8 @@ import {
   MAX_MEMBERS,
   MAX_PAST_ROUNDS,
   canMakeShoppingList,
+  isPlaceCard,
+  placeLabel,
   summarizeRounds,
   withHistory,
   matchRules,
@@ -16,6 +18,9 @@ import {
   type MemberPreferences,
   type Membership,
   type PastRound,
+  type PlaceSummary,
+  type SessionMode,
+  type SessionPlace,
   type SessionPreview,
   type SessionView,
   type ShoppingList,
@@ -26,6 +31,7 @@ import { DeckError, type DeckProgressStage, type DeckSource } from '../deck/deck
 import { FollowUpError, type FollowUps } from '../followUps/followUps.js';
 import { contenders } from '../followUps/mediator.js';
 import { rescaleLines } from '../followUps/shoppingList.js';
+import { PlacesUnavailable, type Places } from '../places/places.js';
 import { applyRerank, shouldRerank, unswipedByAnyone } from './rerank.js';
 import {
   generateMemberId,
@@ -111,6 +117,10 @@ export interface SessionServiceOptions {
   caps?: Partial<SessionCaps>;
   /** Phase 7: shopping lists and the no-match mediator. Off when omitted. */
   followUps?: FollowUps;
+  /** Phase 10: restaurant decks. Eat-out sessions can't be created without one. */
+  placesDeckSource?: DeckSource;
+  /** Phase 10: match summaries and card photos from Google Places. */
+  places?: Places;
   /** Injected so tests can control time. */
   now?: () => number;
 }
@@ -128,17 +138,33 @@ export class SessionService {
   /** The deck build running for each session, if any (see deckJob). */
   private readonly deckJobs = new Map<string, { kind: DeckJobKind; promise: Promise<void> }>();
   private readonly followUps: FollowUps | null;
+  private readonly placesDeckSource: DeckSource | null;
+  private readonly places: Places | null;
+  /** Photo URLs already fetched, by `${code}:${cardId}`: one Google call per card. */
+  private readonly photos = new Map<string, Promise<string | null>>();
+  /** Summaries being fetched, by `${code}:${cardId}` (one call per card). */
+  private readonly summaryJobs = new Map<string, Promise<void>>();
   private readonly caps: SessionCaps;
   /** Shopping lists being made, by `${code}:${cardId}` (one run per list). */
   private readonly listJobs = new Map<string, Promise<void>>();
   /** Background mediator runs, so tests (and shutdown) can wait for them. */
   private readonly background = new Set<Promise<void>>();
 
-  constructor({ store, deckSource, followUps, caps, now = Date.now }: SessionServiceOptions) {
+  constructor({
+    store,
+    deckSource,
+    followUps,
+    placesDeckSource,
+    places,
+    caps,
+    now = Date.now,
+  }: SessionServiceOptions) {
     this.caps = { ...DEFAULT_CAPS, ...caps };
     this.store = store;
     this.deckSource = deckSource;
     this.followUps = followUps ?? null;
+    this.placesDeckSource = placesDeckSource ?? null;
+    this.places = places ?? null;
     this.now = now;
   }
 
@@ -148,7 +174,18 @@ export class SessionService {
   }
 
   /** The deck isn't built yet: it waits for everyone's food rules, at the start. */
-  async create(input: { hostName: string; matchRule: MatchRuleId }): Promise<Membership> {
+  async create(input: {
+    hostName: string;
+    matchRule: MatchRuleId;
+    mode?: SessionMode;
+  }): Promise<Membership> {
+    const mode = input.mode ?? 'cook-in';
+    if (mode === 'eat-out' && !this.placesDeckSource) {
+      throw new SessionError(
+        'not_allowed',
+        'Eating out isn’t available right now. Try cooking in!',
+      );
+    }
     const max = this.caps.maxActiveSessions;
     if (max !== null && (await this.store.count()) >= max) {
       throw new SessionError(
@@ -163,7 +200,7 @@ export class SessionService {
     for (let attempt = 0; attempt < 5; attempt++) {
       const session: StoredSession = {
         code: generateSessionCode(),
-        mode: this.deckSource.mode,
+        mode,
         matchRule: input.matchRule,
         status: 'lobby',
         hostId: host.id,
@@ -179,6 +216,8 @@ export class SessionService {
         round: 1,
         pastRounds: [],
         rebuilds: 0,
+        place: null,
+        placeSummaries: [],
         updatedAt: this.now(),
       };
       if (await this.store.create(session)) {
@@ -243,6 +282,20 @@ export class SessionService {
   }
 
   /**
+   * Host only, eat-out: where to look for restaurants. Used by the next deck build
+   * (the start, a rebuild or another round); a live deck isn't changed under anyone.
+   */
+  async setPlace(code: string, memberId: string, place: SessionPlace): Promise<void> {
+    await this.update(code, (session) => {
+      requireHost(session, memberId, 'Only the host can choose where to eat');
+      if (session.mode !== 'eat-out') {
+        throw new SessionError('not_allowed', 'This session is for cooking in');
+      }
+      session.place = place;
+    });
+  }
+
+  /**
    * Host only: build the deck from everyone's merged rules, then open swiping. Any
    * member's dietary restriction is a hard filter for the whole group.
    *
@@ -282,6 +335,9 @@ export class SessionService {
     const { job } = await this.withLock(`deck-job:${code}`, async () => {
       const session = await this.require(code);
       requireHost(session, memberId, HOST_ONLY[kind]);
+      if (session.mode === 'eat-out' && !session.place) {
+        throw new SessionError('not_allowed', 'Pick where to eat first');
+      }
       const running = this.deckJobs.get(code);
       if (running?.kind === kind) return { job: running.promise };
       if (kind === 'start' && (running || session.status !== 'lobby')) {
@@ -360,6 +416,7 @@ export class SessionService {
         current.rerankedAt = null; // A new deck may be re-ranked once too.
         // Lists and the compromise were for the old deck.
         current.shoppingLists = [];
+        current.placeSummaries = [];
         current.suggestion = null;
         current.mediatedAt = null;
       }
@@ -406,7 +463,7 @@ export class SessionService {
 
       // Claim the one-time re-rank in this same transaction, so two swipes landing
       // together can't both start it, and no extra round trip is needed per swipe.
-      if (this.deckSource.rerank && shouldRerank(session)) {
+      if (session.mode === 'cook-in' && this.deckSource.rerank && shouldRerank(session)) {
         session.rerankedAt = this.now();
         return unswipedByAnyone(session.deck, session.swipes);
       }
@@ -699,6 +756,80 @@ export class SessionService {
   }
 
   /**
+   * Eat-out: the "let's go" card for a matched restaurant (or the accepted
+   * compromise), with address, hours and a Maps link, fetched fresh from Google once
+   * per card and shared with everyone. Any member may ask.
+   */
+  async placeSummary(code: string, memberId: string, cardId: string): Promise<void> {
+    const session = await this.require(code);
+    requireMember(session, memberId);
+    const card = session.deck.find((c) => c.id === cardId);
+    if (!card?.place || !isPlaceCard(cardId)) {
+      throw new SessionError('unknown_card', 'That isn’t a restaurant in this deck');
+    }
+    const decided =
+      session.matches.some((m) => m.cardId === cardId) ||
+      (session.suggestion?.cardId === cardId && session.suggestion.acceptedBy !== null);
+    if (!decided) throw new SessionError('not_allowed', 'Only a match gets a summary card');
+    if (session.placeSummaries.some((p) => p.cardId === cardId)) return;
+    if (!this.places) throw new SessionError('not_allowed', 'Eating out isn’t available right now');
+
+    const key = `${code}:${cardId}`;
+    const running = this.summaryJobs.get(key);
+    if (running) return running;
+    const places = this.places;
+    const placeId = card.place.placeId;
+    const job = (async () => {
+      let summary: PlaceSummary | null;
+      try {
+        summary = await places.summary(cardId, placeId);
+      } catch (err) {
+        if (err instanceof PlacesUnavailable) {
+          throw new SessionError(
+            'busy',
+            'Couldn’t load the details right now. The Maps link on the card still works.',
+          );
+        }
+        throw err;
+      }
+      if (!summary) throw new SessionError('not_found', 'Google has no details for that place');
+      const found = summary;
+      await this.update(
+        code,
+        (s) => {
+          if (s.placeSummaries.some((p) => p.cardId === cardId)) return false;
+          if (!s.deck.some((c) => c.id === cardId)) return false; // Deck rebuilt meanwhile.
+          s.placeSummaries.push(found);
+        },
+        { ifExists: true },
+      );
+    })().finally(() => this.summaryJobs.delete(key));
+    this.summaryJobs.set(key, job);
+    return job;
+  }
+
+  /**
+   * Eat-out: a card's photo, as a short-lived URL on Google's image host, or null
+   * (no photo, or today's photo budget is used up: the card shows its placeholder).
+   * Fetched when a phone first shows the card, then shared by the session.
+   */
+  async photoUrl(code: string, cardId: string): Promise<string | null> {
+    if (!this.places) return null;
+    const session = await this.store.get(code);
+    const photoName = session?.deck.find((c) => c.id === cardId)?.place?.photoName;
+    if (!photoName) return null;
+    const key = `${code}:${cardId}`;
+    let url = this.photos.get(key);
+    if (!url) {
+      url = this.places.photoUrl(photoName);
+      this.photos.set(key, url);
+      // Short-lived on Google's side too; and the map must not grow forever.
+      setTimeout(() => this.photos.delete(key), 30 * 60_000).unref();
+    }
+    return url;
+  }
+
+  /**
    * Called once at startup: no sockets exist yet, so everyone is offline as of now.
    * Their phones reconnect automatically; anyone who doesn't is swept after the grace
    * period. (Assumes one API process; several would need shared presence.)
@@ -734,8 +865,10 @@ export class SessionService {
     pastRounds: PastRound[],
     onBlurbs?: (blurbs: Map<string, string>) => void,
   ): Promise<{ deck: Card[]; filters: HardFilters }> {
-    const group = mergePreferences(session.members);
+    const group = mergePreferences(session.members, session.mode);
     const code = session.code;
+    const source = session.mode === 'eat-out' ? this.placesDeckSource : this.deckSource;
+    if (!source) throw new SessionError('not_allowed', 'Eating out isn’t available right now');
     // Earlier rounds only ever nudge the ranking and avoid repeats. Hard rules come
     // from what members confirmed, never from how they swiped.
     const history = summarizeRounds(pastRounds, session.members);
@@ -743,8 +876,9 @@ export class SessionService {
       group.soft.cuisineScores = withHistory(group.soft.cuisineScores, history);
     }
     try {
-      const deck = await this.deckSource.buildDeck(group, {
+      const deck = await source.buildDeck(group, {
         sessionCode: code,
+        ...(session.place ? { place: session.place } : {}),
         onProgress: (stage) => this.emit({ type: 'deck-progress', code, stage }),
         ...(onBlurbs ? { onBlurbs } : {}),
         excludeCardIds: history.shownCardIds,
@@ -964,6 +1098,8 @@ export function toView(session: StoredSession): SessionView {
       isFinished(session),
     round: session.round,
     canPlayAgain: canPlayAgain(session),
+    place: session.place ? placeLabel(session.place) : null,
+    placeSummaries: session.placeSummaries,
   };
 }
 
@@ -972,7 +1108,7 @@ function uncoveredFor(session: StoredSession, deckFilters: HardFilters): Attribu
   const byRule = new Map<string, string[]>();
   for (const member of session.members) {
     if (!member.preferences) continue;
-    const own = mergePreferences([member]).hard;
+    const own = mergePreferences([member], session.mode).hard;
     for (const rule of uncoveredRules(own, deckFilters)) {
       byRule.set(rule, [...(byRule.get(rule) ?? []), member.name]);
     }

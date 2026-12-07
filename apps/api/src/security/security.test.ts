@@ -157,6 +157,9 @@ describe('the deployed server', () => {
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("connect-src 'self' wss://yumanimous.test");
       expect(csp).toContain('https://img.spoonacular.com');
+      // Eat-out photos: exactly Google's image host, never a wildcard.
+      expect(csp).toContain('https://lh3.googleusercontent.com');
+      expect(csp).not.toContain('*');
       expect(csp).not.toContain('unsafe-inline');
       expect(csp).not.toContain('unsafe-eval');
       expect(res.headers.get('strict-transport-security')).toContain('max-age=31536000');
@@ -164,7 +167,9 @@ describe('the deployed server', () => {
       expect(res.headers.get('x-content-type-options')).toBe('nosniff');
       expect(res.headers.get('x-powered-by')).toBeNull();
       expect(res.headers.get('permissions-policy')).toContain('camera=()');
-      expect(res.headers.get('permissions-policy')).toContain('geolocation=()');
+      expect(res.headers.get('permissions-policy')).toContain('microphone=()');
+      // "Use my location" (eat-out host): this site only, never embedded frames.
+      expect(res.headers.get('permissions-policy')).toContain('geolocation=(self)');
     }
   });
 

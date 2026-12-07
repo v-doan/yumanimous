@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CardSchema } from './card.js';
-import { ShoppingListSchema, SuggestionSchema } from './followUps.js';
+import { PlaceSummarySchema, ShoppingListSchema, SuggestionSchema } from './followUps.js';
 import { MatchRuleIdSchema } from './matchRules.js';
 import { GuestNameSchema, MemberIdSchema, MemberSchema } from './member.js';
 import { AttributedRuleSchema, HardFiltersSchema } from './preferences.js';
@@ -120,6 +120,10 @@ export const SessionViewSchema = z.object({
   round: z.number().int().positive(),
   /** The round is decided (a match or an accepted compromise) or everyone finished. */
   canPlayAgain: z.boolean(),
+  /** Phase 10, eat-out: where the group is looking (never coordinates); null if unset. */
+  place: PlaceLabelSchema.nullable(),
+  /** Phase 10, eat-out: one summary card per matched (or accepted) restaurant. */
+  placeSummaries: z.array(PlaceSummarySchema),
 });
 
 export type SessionView = z.infer<typeof SessionViewSchema>;
