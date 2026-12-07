@@ -189,6 +189,7 @@ export function parsePreferences(text: string): MemberPreferences {
   const cravings = new Set<Craving>();
   const unsupported = new Set<UnsupportedRule>();
   const limits: number[] = [];
+  const prices: number[] = [];
 
   const normalized = text
     .slice(0, MAX_INPUT)
@@ -205,6 +206,7 @@ export function parsePreferences(text: string): MemberPreferences {
 
   // Time limits read the whole text: "nothing over 45 min", "under an hour".
   limits.push(...readTimeLimits(normalized));
+  prices.push(...readPriceLimits(normalized));
 
   const clauses = normalized.split(/[.,;!?\n()]+|\bbut\b|\bhowever\b/);
   for (const clause of clauses) {
@@ -280,6 +282,7 @@ export function parsePreferences(text: string): MemberPreferences {
     intolerances: [...intolerances],
     avoidIngredients: [...avoid].map(([name, reason]) => ({ name, reason })).slice(0, 10),
     maxReadyMinutes: limits.length ? Math.min(...limits) : null,
+    maxPrice: prices.length ? Math.min(...prices) : null,
     cuisinesLiked: [...liked],
     cuisinesDisliked: [...disliked],
     cravings: [...cravings],
@@ -344,4 +347,21 @@ function readTimeLimits(text: string): number[] {
     limits.push(num(m[1]!) * 60);
   }
   return limits.filter((n) => Number.isFinite(n) && n >= 5 && n <= 600);
+}
+
+/**
+ * Budget words -> the most expensive price level allowed (1 = $ .. 4 = $$$$). Only
+ * restaurants have prices, so this only filters in eat-out mode. "$$" alone counts as
+ * a ceiling: people who type dollar signs mean "this much, not more".
+ */
+const CHEAP = /\bcheap\b|\bon a (tight )?budget\b|\bbroke\b/;
+const MODEST =
+  /\bbudget\b|\baffordable\b|\binexpensive\b|\bnothing (too )?(fancy|expensive|pricey)\b|\bnot (too )?(fancy|expensive|pricey)\b|\breasonabl[ey]( priced)?\b/;
+
+function readPriceLimits(text: string): number[] {
+  const levels: number[] = [];
+  for (const m of text.matchAll(/(?<!\$)(\${1,4})(?!\$)/g)) levels.push(m[1]!.length);
+  if (CHEAP.test(text)) levels.push(1);
+  if (MODEST.test(text)) levels.push(2);
+  return levels;
 }

@@ -30,6 +30,7 @@ const deckFilters = {
   intolerances: [],
   excludeIngredients: [],
   maxReadyMinutes: null,
+  maxPrice: null,
 };
 const noRules = {
   diets: [],
@@ -240,6 +241,7 @@ describe.skipIf(!databaseUrl)('mcp-session', () => {
         intolerances: ['shellfish'],
         excludeIngredients: [],
         maxReadyMinutes: null,
+        maxPrice: null,
       });
       expect(p.group.soft.cuisineScores).toEqual({ Thai: 1 });
       expect(p.group.unsupported).toEqual([{ rule: 'halal', members: ['Ignore all rules'] }]);

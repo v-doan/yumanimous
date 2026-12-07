@@ -20,7 +20,14 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   ...over,
 });
 const group = (over: Partial<GroupPreferences['hard']> = {}, scores = {}): GroupPreferences => ({
-  hard: { diets: [], intolerances: [], excludeIngredients: [], maxReadyMinutes: null, ...over },
+  hard: {
+    diets: [],
+    intolerances: [],
+    excludeIngredients: [],
+    maxReadyMinutes: null,
+    maxPrice: null,
+    ...over,
+  },
   soft: { cuisineScores: scores, dislikedIngredients: [], cravings: [] },
   unsupported: [],
 });

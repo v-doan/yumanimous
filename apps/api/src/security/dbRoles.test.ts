@@ -130,6 +130,11 @@ describe.skipIf(!databaseUrl)('least-privilege database roles', () => {
       await expect(readerPool.query('SELECT * FROM ai_calls')).rejects.toThrow(denied);
       await expect(readerPool.query('SELECT * FROM api_cache')).rejects.toThrow(denied);
       await expect(readerPool.query('SELECT * FROM shopping_lists')).rejects.toThrow(denied);
+      await expect(readerPool.query('SELECT * FROM places_calls')).rejects.toThrow(denied);
+    });
+
+    it('can never see where an eat-out host is', async () => {
+      await expect(readerPool.query('SELECT place FROM session_places')).rejects.toThrow(denied);
     });
   });
 

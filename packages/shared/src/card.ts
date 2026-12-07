@@ -20,6 +20,24 @@ export const CardSchema = z.object({
   tags: z.array(z.string().min(1).max(24)).max(6),
   // Blurbs are short by design: they must fit on a phone card without scrolling.
   blurb: z.string().min(1).max(160),
+  /** Eat-out cards only: what the summary and the photo link need. */
+  place: z
+    .object({
+      placeId: z.string().min(1).max(200),
+      mapsUrl: z.url({ protocol: /^https$/ }),
+      address: z.string().max(160),
+      /**
+       * Google's photo reference, if the place has one. The image itself is fetched
+       * through the API (`/api/sessions/:code/photos/:cardId`) only when a phone shows
+       * the card, so unseen cards cost nothing, and the key never reaches a browser.
+       */
+      photoName: z
+        .string()
+        .max(400)
+        .regex(/^places\/[\w-]+\/photos\/[\w-]+$/)
+        .optional(),
+    })
+    .optional(),
 });
 
 export type Card = z.infer<typeof CardSchema>;

@@ -20,6 +20,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
 COPY packages/mcp-recipes/package.json packages/mcp-recipes/
+COPY packages/mcp-places/package.json packages/mcp-places/
 COPY packages/mcp-session/package.json packages/mcp-session/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 

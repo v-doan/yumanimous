@@ -104,6 +104,43 @@ export function canMakeShoppingList(
   return view.suggestion?.cardId === cardId && view.suggestion.acceptedBy !== null;
 }
 
+// ---- Eat out: the summary card ----
+
+/**
+ * What the group needs to go: fetched fresh from Google when a place is matched (or
+ * its compromise accepted), kept only while the session lives. No AI involved.
+ */
+export const PlaceSummarySchema = z.object({
+  cardId: z.string(),
+  name: z.string().max(120),
+  address: z.string().max(200),
+  mapsUrl: z.url({ protocol: /^https$/ }),
+  rating: z.number().nullable(),
+  ratingCount: z.number().int().nullable(),
+  priceLevel: z.number().int().min(1).max(4).nullable(),
+  /** null when Google doesn't know. */
+  openNow: z.boolean().nullable(),
+  /** e.g. "Tuesday: 11:30 AM – 10:00 PM", for today. */
+  todayHours: z.string().max(120).nullable(),
+});
+
+export type PlaceSummary = z.infer<typeof PlaceSummarySchema>;
+
+/** Restaurant cards carry a Google place; only they get a summary card. */
+export const isPlaceCard = (cardId: string) => /^gplace:[\w-]+$/.test(cardId);
+
+/** Plain text for "Copy for group chat". */
+export function placeSummaryText(s: PlaceSummary): string {
+  const facts = [
+    s.priceLevel ? '$'.repeat(s.priceLevel) : null,
+    s.rating ? `★ ${s.rating.toFixed(1)}` : null,
+    s.openNow === true ? 'open now' : s.openNow === false ? 'closed now' : null,
+  ].filter(Boolean);
+  return [`We're going to ${s.name}!`, s.address, facts.join(' · '), s.mapsUrl]
+    .filter(Boolean)
+    .join('\n');
+}
+
 /** Plain text for "Copy list": what still needs buying, by aisle. */
 export function shoppingListText(list: ShoppingList): string {
   const toBuy = list.lines.filter((l) => !l.have);

@@ -349,6 +349,7 @@ describe.each(['memory', 'postgres'] as const)('SessionService with %s store', (
           intolerances: ['peanut'],
           excludeIngredients: [],
           maxReadyMinutes: 30,
+          maxPrice: null,
         };
         expect(deckRequests[0]?.hard).toEqual(hard);
         const view = await service.view(host.code);

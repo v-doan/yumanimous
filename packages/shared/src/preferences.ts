@@ -4,10 +4,12 @@ import {
   CUISINES,
   DIETS,
   INTOLERANCES,
+  PriceLevelSchema,
   UNSUPPORTED_RULES,
   type Diet,
   type Intolerance,
 } from './food.js';
+import type { SessionMode } from './session.js';
 
 /** An ingredient someone avoids. Lowercase words only, so it's safe in a search query. */
 export const IngredientNameSchema = z
@@ -42,6 +44,8 @@ export const MemberPreferencesSchema = z.object({
     .default([]),
   /** Hard: the person can't cook or wait longer than this. */
   maxReadyMinutes: z.number().int().min(5).max(600).nullable().default(null),
+  /** Hard, eat-out only: the most anyone wants to spend, as Google's 1 ($) to 4 ($$$$). */
+  maxPrice: PriceLevelSchema.nullable().default(null),
   // ---- soft ----
   cuisinesLiked: z.array(z.enum(CUISINES)).max(10).default([]),
   cuisinesDisliked: z.array(z.enum(CUISINES)).max(10).default([]),
@@ -60,6 +64,8 @@ export const HardFiltersSchema = z.object({
   intolerances: z.array(z.enum(INTOLERANCES)),
   excludeIngredients: z.array(IngredientNameSchema),
   maxReadyMinutes: z.number().int().nullable(),
+  // Defaulted so filters stored before eat-out existed still parse.
+  maxPrice: PriceLevelSchema.nullable().default(null),
 });
 
 export type HardFilters = z.infer<typeof HardFiltersSchema>;
@@ -100,6 +106,29 @@ const DIET_COVERS_INTOLERANCE: Partial<Record<Diet, Intolerance[]>> = {
 
 const sorted = <T extends string>(values: Iterable<T>) => [...new Set(values)].sort();
 
+/** Diets that mean "no meat or fish": in eat-out mode they all ask for vegetarian options. */
+const MEAT_FREE: ReadonlySet<Diet> = new Set([
+  'vegan',
+  'vegetarian',
+  'lacto-vegetarian',
+  'ovo-vegetarian',
+]);
+
+/**
+ * What a restaurant search can't check, per member: allergies, ingredients and every
+ * diet beyond "has vegetarian options" (vegan included: a vegetarian-friendly place
+ * may still have nothing vegan). Shown as "check with the restaurant".
+ */
+function notFilteredWhenEatingOut(p: MemberPreferences): string[] {
+  return [
+    ...p.diets.filter(
+      (d) => d !== 'vegetarian' && d !== 'lacto-vegetarian' && d !== 'ovo-vegetarian',
+    ),
+    ...p.intolerances.map((i) => `no ${i}`),
+    ...p.avoidIngredients.filter((a) => a.reason === 'cannot-eat').map((a) => `no ${a.name}`),
+  ];
+}
+
 /**
  * Combines every member's rules. Pure: same members in, same filters out.
  *
@@ -109,6 +138,7 @@ const sorted = <T extends string>(values: Iterable<T>) => [...new Set(values)].s
  */
 export function mergePreferences(
   members: { name: string; preferences: MemberPreferences | null }[],
+  mode: SessionMode = 'cook-in',
 ): GroupPreferences {
   const withPrefs = members.filter(
     (m): m is { name: string; preferences: MemberPreferences } => m.preferences !== null,
@@ -139,20 +169,40 @@ export function mergePreferences(
     for (const c of p.cuisinesDisliked) cuisineScores[c] = (cuisineScores[c] ?? 0) - 1;
   }
 
+  const prices = all.map((p) => p.maxPrice).filter((m): m is number => m !== null);
+
   const unsupported = new Map<string, string[]>();
+  const note = (rule: string, name: string) =>
+    unsupported.set(rule, [...new Set([...(unsupported.get(rule) ?? []), name])]);
   for (const m of withPrefs) {
-    for (const rule of m.preferences.unsupported) {
-      unsupported.set(rule, [...(unsupported.get(rule) ?? []), m.name]);
-    }
+    for (const rule of m.preferences.unsupported) note(rule, m.name);
+    if (mode === 'eat-out')
+      for (const rule of notFilteredWhenEatingOut(m.preferences)) note(rule, m.name);
   }
 
+  // The same rules, filtered differently per mode. Cook-in: recipes have no price.
+  // Eat-out: a restaurant search can only check "vegetarian options" and price; the
+  // rest is listed above instead of being silently dropped. A time limit means
+  // nothing for a restaurant, so it's left out.
+  const hard: HardFilters =
+    mode === 'eat-out'
+      ? {
+          diets: [...diets].some((d) => MEAT_FREE.has(d)) ? ['vegetarian'] : [],
+          intolerances: [],
+          excludeIngredients: [],
+          maxReadyMinutes: null,
+          maxPrice: prices.length ? Math.min(...prices) : null,
+        }
+      : {
+          diets: sorted(diets),
+          intolerances: sorted(intolerances),
+          excludeIngredients: sorted(allergies),
+          maxReadyMinutes: limits.length ? Math.min(...limits) : null,
+          maxPrice: null,
+        };
+
   return {
-    hard: {
-      diets: sorted(diets),
-      intolerances: sorted(intolerances),
-      excludeIngredients: sorted(allergies),
-      maxReadyMinutes: limits.length ? Math.min(...limits) : null,
-    },
+    hard,
     soft: {
       cuisineScores,
       // An ingredient someone can't eat is already excluded; no need to rank it down.
@@ -167,7 +217,8 @@ export const hasHardFilters = (h: HardFilters) =>
   h.diets.length > 0 ||
   h.intolerances.length > 0 ||
   h.excludeIngredients.length > 0 ||
-  h.maxReadyMinutes !== null;
+  h.maxReadyMinutes !== null ||
+  h.maxPrice !== null;
 
 /**
  * Hard rules in `wanted` that a deck built with `deckFilters` does not guarantee.
@@ -197,6 +248,12 @@ export function uncoveredRules(wanted: HardFilters, deckFilters: HardFilters): s
   ) {
     missing.push(`under ${wanted.maxReadyMinutes} min`);
   }
+  if (
+    wanted.maxPrice !== null &&
+    (deckFilters.maxPrice === null || deckFilters.maxPrice > wanted.maxPrice)
+  ) {
+    missing.push(`${'$'.repeat(wanted.maxPrice)} or less`);
+  }
   return missing;
 }
 
@@ -207,5 +264,6 @@ export function describeHardFilters(h: HardFilters): string[] {
     ...h.intolerances.map((i) => `no ${i}`),
     ...h.excludeIngredients.map((i) => `no ${i}`),
     ...(h.maxReadyMinutes !== null ? [`under ${h.maxReadyMinutes} min`] : []),
+    ...(h.maxPrice !== null ? [`${'$'.repeat(h.maxPrice)} or less`] : []),
   ];
 }

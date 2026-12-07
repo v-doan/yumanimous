@@ -70,6 +70,13 @@ const cases: [string, Expected][] = [
   ['we have half an hour', { maxReadyMinutes: 30 }],
   ['an hour and a half max', { maxReadyMinutes: 90 }],
   ['less than 30 minutes and thai', { maxReadyMinutes: 30, cuisinesLiked: ['Thai'] }],
+  // ---- budget (eat-out) ----
+  ['somewhere cheap', { maxPrice: 1 }],
+  ['on a budget', { maxPrice: 1 }],
+  ['nothing fancy, love thai', { maxPrice: 2, cuisinesLiked: ['Thai'] }],
+  ['$$ max', { maxPrice: 2 }],
+  ['under $$$ please', { maxPrice: 3 }],
+  ['not too expensive', { maxPrice: 2 }],
   // ---- cuisines and cravings (soft) ----
   ['love thai and no mexican', { cuisinesLiked: ['Thai'], cuisinesDisliked: ['Mexican'] }],
   ['anything but indian', { cuisinesDisliked: ['Indian'] }],
@@ -153,6 +160,7 @@ describe('mergePreferences', () => {
       intolerances: ['peanut'],
       excludeIngredients: ['kiwi'],
       maxReadyMinutes: 30,
+      maxPrice: null,
     });
   });
 
@@ -225,6 +233,7 @@ describe('uncoveredRules', () => {
     intolerances: ['peanut' as const],
     excludeIngredients: [],
     maxReadyMinutes: 45,
+    maxPrice: null,
   };
 
   it('treats rules implied by the deck’s filters as covered', () => {
@@ -233,6 +242,7 @@ describe('uncoveredRules', () => {
       intolerances: ['peanut' as const],
       excludeIngredients: [],
       maxReadyMinutes: 60,
+      maxPrice: null,
     };
     expect(uncoveredRules(wanted, deck)).toEqual([]);
   });
@@ -243,6 +253,7 @@ describe('uncoveredRules', () => {
       intolerances: ['shellfish' as const],
       excludeIngredients: ['kiwi'],
       maxReadyMinutes: 20,
+      maxPrice: null,
     };
     expect(uncoveredRules(wanted, deck)).toEqual([
       'gluten free',
@@ -254,5 +265,62 @@ describe('uncoveredRules', () => {
 
   it('describes filters for chips and banners', () => {
     expect(describeHardFilters(deck)).toEqual(['vegan', 'no peanut', 'under 45 min']);
+  });
+});
+
+describe('mergePreferences in eat-out mode', () => {
+  const members = [
+    {
+      name: 'Ana',
+      preferences: prefs({
+        diets: ['vegan'],
+        intolerances: ['peanut'],
+        maxReadyMinutes: 30,
+        maxPrice: 3,
+      }),
+    },
+    {
+      name: 'Ben',
+      preferences: prefs({
+        avoidIngredients: [{ name: 'kiwi', reason: 'cannot-eat' }],
+        maxPrice: 2,
+        cuisinesLiked: ['Thai'],
+      }),
+    },
+  ];
+
+  it('filters only what a restaurant search can check: vegetarian options and price', () => {
+    expect(mergePreferences(members, 'eat-out').hard).toEqual({
+      diets: ['vegetarian'],
+      intolerances: [],
+      excludeIngredients: [],
+      maxReadyMinutes: null,
+      maxPrice: 2,
+    });
+  });
+
+  it('lists the rest as "check with the restaurant", with who asked', () => {
+    expect(mergePreferences(members, 'eat-out').unsupported).toEqual([
+      { rule: 'vegan', members: ['Ana'] },
+      { rule: 'no peanut', members: ['Ana'] },
+      { rule: 'no kiwi', members: ['Ben'] },
+    ]);
+  });
+
+  it('keeps tastes for ranking', () => {
+    expect(mergePreferences(members, 'eat-out').soft.cuisineScores).toEqual({ Thai: 1 });
+  });
+
+  it('ignores budgets when cooking in', () => {
+    const cookIn = mergePreferences(members, 'cook-in');
+    expect(cookIn.hard.maxPrice).toBeNull();
+    expect(cookIn.hard.intolerances).toEqual(['peanut']);
+  });
+
+  it('describes a budget as a ceiling', () => {
+    expect(describeHardFilters(mergePreferences(members, 'eat-out').hard)).toEqual([
+      'vegetarian',
+      '$$ or less',
+    ]);
   });
 });

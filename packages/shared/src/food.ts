@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Food vocabularies shared by the preference parser, the merge rules, the recipe
  * search and the MCP tools. Diets, intolerances and cuisines mirror Spoonacular's
@@ -94,3 +96,7 @@ export const UNSUPPORTED_RULES = [
   'nightshade-free',
 ] as const;
 export type UnsupportedRule = (typeof UNSUPPORTED_RULES)[number];
+
+/** A restaurant's price level, as Google reports it: 1 ($) to 4 ($$$$). */
+export const PriceLevelSchema = z.number().int().min(1).max(4);
+export type PriceLevel = z.infer<typeof PriceLevelSchema>;

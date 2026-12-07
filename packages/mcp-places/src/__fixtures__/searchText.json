@@ -1,0 +1,55 @@
+{
+  "_note": "Synthetic: made-up places in the shape Google Places (New) returns. No real Google data is kept in this repo.",
+  "places": [
+    {
+      "id": "FakePlaceThai001",
+      "displayName": { "text": "Lemongrass Corner" },
+      "shortFormattedAddress": "12 Example St, Testville",
+      "location": { "latitude": 40.7101, "longitude": -73.9601 },
+      "primaryType": "thai_restaurant",
+      "primaryTypeDisplayName": { "text": "Thai Restaurant" },
+      "rating": 4.62,
+      "userRatingCount": 812,
+      "priceLevel": "PRICE_LEVEL_MODERATE",
+      "googleMapsUri": "https://maps.google.com/?cid=1001",
+      "servesVegetarianFood": true,
+      "photos": [
+        {
+          "name": "places/FakePlaceThai001/photos/FakePhotoA1",
+          "authorAttributions": [
+            { "displayName": "Sam Photographer", "uri": "//maps.google.com/maps/contrib/123" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FakePlaceSteak002",
+      "displayName": { "text": "Iron & Ember Steakhouse" },
+      "shortFormattedAddress": "40 Sample Ave, Testville",
+      "location": { "latitude": 40.7125, "longitude": -73.9575 },
+      "primaryType": "steak_house",
+      "primaryTypeDisplayName": { "text": "Steak House" },
+      "rating": 4.4,
+      "priceLevel": "PRICE_LEVEL_VERY_EXPENSIVE",
+      "googleMapsUri": "https://maps.google.com/?cid=1002",
+      "servesVegetarianFood": false
+    },
+    {
+      "id": "FakePlaceTaco003",
+      "displayName": { "text": "Taqueria Placeholder" },
+      "shortFormattedAddress": "7 Demo Rd, Far Town",
+      "location": { "latitude": 40.9, "longitude": -73.7 },
+      "primaryType": "mexican_restaurant",
+      "primaryTypeDisplayName": { "text": "Mexican Restaurant" },
+      "rating": 4.8,
+      "priceLevel": "PRICE_LEVEL_INEXPENSIVE",
+      "googleMapsUri": "https://maps.google.com/?cid=1003",
+      "servesVegetarianFood": true
+    },
+    {
+      "id": "FakePlaceNoLink004",
+      "displayName": { "text": "Nameless Diner" },
+      "primaryType": "american_restaurant"
+    }
+  ]
+}

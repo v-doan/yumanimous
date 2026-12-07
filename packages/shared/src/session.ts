@@ -22,8 +22,55 @@ export const SessionCodeSchema = z
 
 export type SessionCode = z.infer<typeof SessionCodeSchema>;
 
-export const SessionModeSchema = z.enum(['cook-in']);
+/** cook-in: recipe cards, then a shopping list. eat-out: nearby restaurants, then a summary card. */
+export const SessionModeSchema = z.enum(['cook-in', 'eat-out']);
 export type SessionMode = z.infer<typeof SessionModeSchema>;
+
+/**
+ * Where an eat-out session looks for restaurants, as the host sets it. Coordinates
+ * are rounded to 2 decimals (~1 km) in the browser, and again here, so a precise
+ * location is never sent or stored. An area is plain words ("Williamsburg, Brooklyn").
+ */
+const round2 = (n: number) => Math.round(n * 100) / 100;
+export const SessionPlaceSchema = z.object({
+  where: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('coords'),
+      lat: z.number().min(-90).max(90).transform(round2),
+      lng: z.number().min(-180).max(180).transform(round2),
+    }),
+    z.object({
+      kind: z.literal('area'),
+      text: z
+        .string()
+        .trim()
+        .min(2, 'Type a neighborhood or city')
+        .max(60, 'Keep it under 60 characters')
+        .regex(/^[\p{L}\p{N} ,.'&-]+$/u, 'Letters, numbers and commas only'),
+    }),
+  ]),
+  radiusKm: z.union([z.literal(1), z.literal(3), z.literal(5)]).default(3),
+  openNow: z.boolean().default(true),
+});
+
+export type SessionPlace = z.infer<typeof SessionPlaceSchema>;
+
+/** What every member sees: never the coordinates. */
+export const PlaceLabelSchema = z.object({
+  label: z.string(),
+  radiusKm: z.number().int(),
+  openNow: z.boolean(),
+});
+
+export type PlaceLabel = z.infer<typeof PlaceLabelSchema>;
+
+export function placeLabel(place: SessionPlace): PlaceLabel {
+  return {
+    label: place.where.kind === 'area' ? place.where.text : "Near the host's location",
+    radiusKm: place.radiusKm,
+    openNow: place.openNow,
+  };
+}
 
 /** lobby: waiting for the host to start. swiping: deck is live (late joiners welcome). */
 export const SessionStatusSchema = z.enum(['lobby', 'swiping']);
@@ -82,6 +129,7 @@ export type SessionView = z.infer<typeof SessionViewSchema>;
 export const CreateSessionRequestSchema = z.object({
   hostName: GuestNameSchema,
   matchRule: MatchRuleIdSchema.default('everyone'),
+  mode: SessionModeSchema.default('cook-in'),
 });
 
 export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>;
