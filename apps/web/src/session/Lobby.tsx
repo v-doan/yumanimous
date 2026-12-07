@@ -3,10 +3,12 @@ import {
   matchRules,
   type DeckProgressStage,
   type MemberPreferences,
+  type SessionPlace,
   type SessionView,
 } from '@yumanimous/shared';
 import { GroupRules } from './GroupRules';
 import { MemberList } from './MemberList';
+import { PlacePanel } from './PlacePanel';
 import { PreferencesPanel } from './PreferencesPanel';
 import ui from '../ui/ui.module.css';
 import styles from './Lobby.module.css';
@@ -16,6 +18,8 @@ interface LobbyProps {
   myId: string;
   onStart: () => Promise<void>;
   onSavePreferences: (preferences: MemberPreferences) => Promise<boolean>;
+  /** Eat-out only: the host's "where". */
+  onSetPlace: (place: SessionPlace) => Promise<boolean>;
   /** Live AI deck-building stage, shown to everyone while the host's Start runs. */
   deckProgress?: DeckProgressStage | null;
 }
@@ -28,12 +32,21 @@ const PROGRESS_TEXT: Record<DeckProgressStage, string> = {
 };
 
 /** Waiting room: share the link, watch friends arrive, host taps Start. */
-export function Lobby({ view, myId, onStart, onSavePreferences, deckProgress }: LobbyProps) {
+export function Lobby({
+  view,
+  myId,
+  onStart,
+  onSavePreferences,
+  onSetPlace,
+  deckProgress,
+}: LobbyProps) {
   const me = view.members.find((m) => m.id === myId);
   const isHost = me?.isHost ?? false;
   const host = view.members.find((m) => m.isHost);
   // Starting fetches recipes for everyone's rules, which can take a second or two.
   const [starting, setStarting] = useState(false);
+  const eatOut = view.mode === 'eat-out';
+  const needsPlace = eatOut && !view.place;
 
   return (
     <div className={ui.page}>
@@ -57,6 +70,7 @@ export function Lobby({ view, myId, onStart, onSavePreferences, deckProgress }: 
         <MemberList view={view} myId={myId} />
       </section>
 
+      {eatOut && <PlacePanel view={view} isHost={isHost} onSave={onSetPlace} />}
       <PreferencesPanel saved={me?.preferences ?? null} onSave={onSavePreferences} />
       <GroupRules view={view} />
 
@@ -70,18 +84,22 @@ export function Lobby({ view, myId, onStart, onSavePreferences, deckProgress }: 
         <button
           type="button"
           className={ui.primary}
-          disabled={starting}
+          disabled={starting || needsPlace}
           onClick={async () => {
             setStarting(true);
             await onStart();
             setStarting(false);
           }}
         >
-          {starting
-            ? 'Finding recipes…'
-            : view.members.length === 1
-              ? 'Start anyway'
-              : 'Start swiping'}
+          {needsPlace
+            ? 'Pick where to eat first'
+            : starting
+              ? eatOut
+                ? 'Finding restaurants…'
+                : 'Finding recipes…'
+              : view.members.length === 1
+                ? 'Start anyway'
+                : 'Start swiping'}
         </button>
       ) : (
         <p className={ui.muted}>Waiting for {host?.name ?? 'the host'} to start…</p>

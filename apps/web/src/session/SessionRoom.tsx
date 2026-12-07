@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { Membership } from '@yumanimous/shared';
+import { isPlaceCard, type Membership } from '@yumanimous/shared';
 import { SwipeDeck } from '../deck/SwipeDeck';
 import { UncoveredWarning } from './GroupRules';
 import { Lobby } from './Lobby';
@@ -10,6 +10,7 @@ import { PreferencesPanel } from './PreferencesPanel';
 import { Results } from './Results';
 import { ServingsDialog } from './ServingsDialog';
 import { ShoppingListView } from './ShoppingList';
+import { PlaceSummaryView } from './PlaceSummary';
 import { useSession } from './useSession';
 import ui from '../ui/ui.module.css';
 import styles from './SessionRoom.module.css';
@@ -31,6 +32,8 @@ export function SessionRoom({ membership, onLostIdentity }: SessionRoomProps) {
   const [listFor, setListFor] = useState<string | null>(null);
   /** The recipe someone tapped "Shopping list" on, while choosing servings. */
   const [servingsFor, setServingsFor] = useState<string | null>(null);
+  /** Eat-out: the matched restaurant whose "let's go" card is open. */
+  const [placeFor, setPlaceFor] = useState<string | null>(null);
   const cancelServings = useCallback(() => setServingsFor(null), []);
   const [confirmReplay, setConfirmReplay] = useState(false);
   const cancelReplay = useCallback(() => setConfirmReplay(false), []);
@@ -43,6 +46,7 @@ export function SessionRoom({ membership, onLostIdentity }: SessionRoomProps) {
     setShownRound(round);
     setShowResults(false);
     setListFor(null);
+    setPlaceFor(null);
   }
 
   useEffect(() => {
@@ -97,9 +101,16 @@ export function SessionRoom({ membership, onLostIdentity }: SessionRoomProps) {
   const openList = view.shoppingLists.find((l) => l.cardId === listFor);
   const servingsCard = view.deck.find((c) => c.id === servingsFor);
 
-  // An existing list (any state) opens straight away; otherwise ask for servings.
+  const placeCard = view.deck.find((c) => c.id === placeFor);
+  // Restaurants: open their card, fetching the details once for everyone. Recipes: an
+  // existing list (any state) opens straight away; otherwise ask for servings.
   const openShoppingList = (cardId: string) => {
-    if (view.shoppingLists.some((l) => l.cardId === cardId)) setListFor(cardId);
+    if (isPlaceCard(cardId)) {
+      setPlaceFor(cardId);
+      if (!view.placeSummaries.some((p) => p.cardId === cardId)) {
+        void session.loadPlaceSummary(cardId);
+      }
+    } else if (view.shoppingLists.some((l) => l.cardId === cardId)) setListFor(cardId);
     else setServingsFor(cardId);
   };
   // Joined after the start: one chance to add food rules before the first card.
@@ -142,6 +153,7 @@ export function SessionRoom({ membership, onLostIdentity }: SessionRoomProps) {
             myId={membership.memberId}
             onStart={session.start}
             onSavePreferences={session.setPreferences}
+            onSetPlace={session.setPlace}
             deckProgress={session.deckProgress}
           />
         ) : askForRules ? (
@@ -156,6 +168,12 @@ export function SessionRoom({ membership, onLostIdentity }: SessionRoomProps) {
               onSkip={setRulesAsked}
             />
           </div>
+        ) : placeCard ? (
+          <PlaceSummaryView
+            card={placeCard}
+            summary={view.placeSummaries.find((p) => p.cardId === placeCard.id)}
+            onBack={() => setPlaceFor(null)}
+          />
         ) : openList ? (
           <ShoppingListView
             list={openList}

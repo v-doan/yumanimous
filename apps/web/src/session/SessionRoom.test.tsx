@@ -32,6 +32,8 @@ function mockSession(overrides: Partial<ReturnType<typeof useSession>> = {}) {
     toggleLine: async () => {},
     setServings: async () => {},
     acceptSuggestion: async () => {},
+    setPlace: async () => true,
+    loadPlaceSummary: async () => {},
     playAgain: async () => {},
     leave,
     dismissMatch: () => {},

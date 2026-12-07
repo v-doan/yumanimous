@@ -12,7 +12,9 @@ describe('Lobby', () => {
   const save = async () => true;
 
   it('shows the code and everyone who has joined', () => {
-    render(<Lobby view={lobby} myId="sam" onStart={noop} onSavePreferences={save} />);
+    render(
+      <Lobby view={lobby} myId="sam" onStart={noop} onSavePreferences={save} onSetPlace={save} />,
+    );
     expect(screen.getByText('ABCDEF')).toBeInTheDocument();
     expect(screen.getByText('Here so far (2)')).toBeInTheDocument();
     expect(screen.getByText('Sam (you)')).toBeInTheDocument();
@@ -20,13 +22,17 @@ describe('Lobby', () => {
 
   it('lets the host start', async () => {
     const onStart = vi.fn(noop);
-    render(<Lobby view={lobby} myId="vy" onStart={onStart} onSavePreferences={save} />);
+    render(
+      <Lobby view={lobby} myId="vy" onStart={onStart} onSavePreferences={save} onSetPlace={save} />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Start swiping' }));
     expect(onStart).toHaveBeenCalledOnce();
   });
 
   it('tells guests who they are waiting for', () => {
-    render(<Lobby view={lobby} myId="sam" onStart={noop} onSavePreferences={save} />);
+    render(
+      <Lobby view={lobby} myId="sam" onStart={noop} onSavePreferences={save} onSetPlace={save} />,
+    );
     expect(screen.queryByRole('button', { name: /start/i })).not.toBeInTheDocument();
     expect(screen.getByText('Waiting for Vy to start…')).toBeInTheDocument();
   });

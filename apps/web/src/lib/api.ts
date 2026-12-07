@@ -1,10 +1,12 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   ApiErrorSchema,
   MembershipSchema,
+  SessionModeSchema,
   SessionPreviewSchema,
   type CreateSessionRequest,
   type Membership,
+  type SessionMode,
   type SessionPreview,
 } from '@yumanimous/shared';
 
@@ -60,6 +62,10 @@ export const api = {
 
   getPreview: (code: string): Promise<SessionPreview> =>
     request(`/api/sessions/${encodeURIComponent(code)}`, SessionPreviewSchema),
+
+  /** Which modes this deployment offers (eat-out needs a Places key on the server). */
+  modes: (): Promise<{ modes: SessionMode[] }> =>
+    request('/api/modes', z.object({ modes: z.array(SessionModeSchema) })),
 
   joinSession: (code: string, name: string): Promise<Membership> =>
     request(`/api/sessions/${encodeURIComponent(code)}/members`, MembershipSchema, {

@@ -1,4 +1,4 @@
-import { canMakeShoppingList, type SessionView } from '@yumanimous/shared';
+import { canGoTo, canMakeShoppingList, type SessionView } from '@yumanimous/shared';
 import ui from '../ui/ui.module.css';
 import styles from './SuggestionPanel.module.css';
 
@@ -48,6 +48,11 @@ export function SuggestionPanel({ view, onAccept, onOpenList }: SuggestionPanelP
           {canMakeShoppingList(view, card.id) && (
             <button type="button" className={ui.primary} onClick={() => onOpenList(card.id)}>
               Shopping list
+            </button>
+          )}
+          {canGoTo(view, card.id) && (
+            <button type="button" className={ui.primary} onClick={() => onOpenList(card.id)}>
+              Let’s go
             </button>
           )}
         </>

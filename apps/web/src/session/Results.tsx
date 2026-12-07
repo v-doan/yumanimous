@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import {
+  canGoTo,
   canMakeShoppingList,
   evaluateCard,
   matchRules,
@@ -96,6 +97,15 @@ export function Results({ view, myId, onOpenList, onAcceptSuggestion, onPlayAgai
                 {tally.likes.length}/{memberIds.length} yum
               </span>
               <span className={ui.badge}>{OUTCOME_LABEL[outcome]}</span>
+              {outcome === 'match' && canGoTo(view, card.id) && (
+                <button
+                  type="button"
+                  className={`${ui.textButton} ${styles.listButton}`}
+                  onClick={() => onOpenList(card.id)}
+                >
+                  Let’s go
+                </button>
+              )}
               {outcome === 'match' && canMakeShoppingList(view, card.id) && (
                 <button
                   type="button"

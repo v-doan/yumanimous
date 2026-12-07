@@ -25,6 +25,10 @@ export function toChips(p: MemberPreferences): Chip[] {
     ...(p.maxReadyMinutes !== null
       ? [{ id: 'time', label: `under ${p.maxReadyMinutes} min`, kind: 'must' as const }]
       : []),
+    // A budget only filters restaurants (eat-out); recipes have no price.
+    ...(p.maxPrice !== null
+      ? [{ id: 'price', label: `${'$'.repeat(p.maxPrice)} or less`, kind: 'must' as const }]
+      : []),
     ...p.cuisinesLiked.map((c) => ({
       id: `like:${c}`,
       label: `likes ${c}`,
@@ -52,6 +56,8 @@ export function removeChip(p: MemberPreferences, id: string): MemberPreferences 
       return { ...p, avoidIngredients: p.avoidIngredients.filter((a) => a.name !== value) };
     case 'time':
       return { ...p, maxReadyMinutes: null };
+    case 'price':
+      return { ...p, maxPrice: null };
     case 'like':
       return { ...p, cuisinesLiked: p.cuisinesLiked.filter((c) => c !== value) };
     case 'dislike':

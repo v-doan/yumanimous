@@ -129,6 +129,16 @@ export type PlaceSummary = z.infer<typeof PlaceSummarySchema>;
 /** Restaurant cards carry a Google place; only they get a summary card. */
 export const isPlaceCard = (cardId: string) => /^gplace:[\w-]+$/.test(cardId);
 
+/** A restaurant gets its "let's go" card once it's matched, or its compromise accepted. */
+export function canGoTo(
+  view: { matches: { cardId: string }[]; suggestion: Suggestion | null },
+  cardId: string,
+): boolean {
+  if (!isPlaceCard(cardId)) return false;
+  if (view.matches.some((m) => m.cardId === cardId)) return true;
+  return view.suggestion?.cardId === cardId && view.suggestion.acceptedBy !== null;
+}
+
 /** Plain text for "Copy for group chat". */
 export function placeSummaryText(s: PlaceSummary): string {
   const facts = [

@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { hasRecipeDetails, tallyCard, type Card, type SessionView } from '@yumanimous/shared';
+import {
+  hasRecipeDetails,
+  isPlaceCard,
+  tallyCard,
+  type Card,
+  type SessionView,
+} from '@yumanimous/shared';
 import { CardImage } from '../deck/CardImage';
 import ui from '../ui/ui.module.css';
 import styles from './MatchOverlay.module.css';
@@ -10,7 +16,7 @@ interface MatchOverlayProps {
   view: SessionView;
   onKeepSwiping: () => void;
   onSeeResults: () => void;
-  /** Recipes from the recipe API only: they have ingredients. */
+  /** The follow-up: a shopping list (recipes) or the "let's go" card (restaurants). */
   onShoppingList: () => void;
 }
 
@@ -58,9 +64,9 @@ export function MatchOverlay({
           <button ref={firstButton} type="button" className={ui.primary} onClick={onKeepSwiping}>
             Keep swiping
           </button>
-          {hasRecipeDetails(card.id) && (
+          {(hasRecipeDetails(card.id) || isPlaceCard(card.id)) && (
             <button type="button" className={ui.secondary} onClick={onShoppingList}>
-              Shopping list
+              {isPlaceCard(card.id) ? 'Let’s go here' : 'Shopping list'}
             </button>
           )}
           <button type="button" className={ui.secondary} onClick={onSeeResults}>

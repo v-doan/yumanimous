@@ -7,6 +7,7 @@ import type {
   MemberPreferences,
   Membership,
   ServerToClientEvents,
+  SessionPlace,
   SessionView,
   SwipeDirection,
 } from '@yumanimous/shared';
@@ -150,6 +151,19 @@ export function useSession(membership: Membership) {
     if (result && !result.ok) setError(result.error);
   }, []);
 
+  /** Host, eat-out: where to look. Resolves true when saved. */
+  const setPlace = useCallback(async (place: SessionPlace) => {
+    const result = await socketRef.current?.emitWithAck('session:place', place);
+    if (result && !result.ok) setError(result.error);
+    return result?.ok ?? false;
+  }, []);
+
+  /** Anyone, eat-out: the "let's go" card for a matched restaurant (one Google call). */
+  const loadPlaceSummary = useCallback(async (cardId: string) => {
+    const result = await socketRef.current?.emitWithAck('place:summary', { cardId });
+    if (result && !result.ok) setError(result.error);
+  }, []);
+
   const acceptSuggestion = useCallback(async () => {
     const result = await socketRef.current?.emitWithAck('suggestion:accept');
     if (result && !result.ok) setError(result.error);
@@ -183,6 +197,8 @@ export function useSession(membership: Membership) {
     toggleLine,
     setServings,
     acceptSuggestion,
+    setPlace,
+    loadPlaceSummary,
     playAgain,
     leave,
     dismissMatch,

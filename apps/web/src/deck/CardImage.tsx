@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useParams } from 'react-router';
 import type { Card } from '@yumanimous/shared';
+import { API_URL } from '../lib/api';
 import styles from './CardImage.module.css';
 
 /**
@@ -13,8 +15,17 @@ import styles from './CardImage.module.css';
  */
 export function CardImage({ card }: { card: Card }) {
   const [failed, setFailed] = useState(false);
+  // Restaurant photos come through our API (/s/:code is the only route that shows
+  // cards): it fetches Google's image URL with the server's key, once per card, only
+  // when a phone actually shows the card. 404 = no photo today: the placeholder shows.
+  const { code } = useParams();
+  const src =
+    card.imageUrl ??
+    (card.place?.photoName && code
+      ? `${API_URL}/api/sessions/${encodeURIComponent(code)}/photos/${encodeURIComponent(card.id)}`
+      : undefined);
 
-  if (!card.imageUrl || failed) {
+  if (!src || failed) {
     return (
       <div className={styles.placeholder} data-testid="card-image-placeholder" aria-hidden="true">
         <span>{card.title}</span>
@@ -25,10 +36,10 @@ export function CardImage({ card }: { card: Card }) {
   return (
     <div className={styles.frame}>
       {/* Decorative: empty alt keeps it out of the accessibility tree. */}
-      <img className={styles.backdrop} src={card.imageUrl} alt="" draggable={false} />
+      <img className={styles.backdrop} src={src} alt="" draggable={false} />
       <img
         className={styles.image}
-        src={card.imageUrl}
+        src={src}
         alt={card.imageAlt ?? card.title}
         // Native image drag would hijack the swipe gesture on desktop and some Android browsers.
         draggable={false}

@@ -9,7 +9,8 @@ import styles from './GroupRules.module.css';
  * rules nobody can filter for. Same merge function the server uses.
  */
 export function GroupRules({ view }: { view: SessionView }) {
-  const group = mergePreferences(view.members);
+  // Same merge as the server, for this session's mode (eat-out filters fewer rules).
+  const group = mergePreferences(view.members, view.mode);
   const rules = describeHardFilters(view.deckFilters ?? group.hard);
   const noneYet = !view.members.some((m) => m.preferences);
 
@@ -30,8 +31,10 @@ export function GroupRules({ view }: { view: SessionView }) {
       )}
       {group.unsupported.map(({ rule, members }) => (
         <p key={rule} className={ui.muted}>
-          {members.join(', ')}: <strong>{rule}</strong>. We can’t filter for this, so please check
-          the recipes yourselves.
+          {members.join(', ')}: <strong>{rule}</strong>.{' '}
+          {view.mode === 'eat-out'
+            ? 'Restaurant listings can’t promise this: check with the restaurant.'
+            : 'We can’t filter for this, so please check the recipes yourselves.'}
         </p>
       ))}
     </section>
