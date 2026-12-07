@@ -307,8 +307,11 @@ export function toCard(
       : null;
   const photo = p.photos?.[0];
   const author = photo?.authorAttributions?.find((a) => a.displayName && httpsUrl(a.uri));
+  // An odd photo reference costs the card its photo, never the restaurant itself.
   const photoName =
-    photo && /^places\/[\w-]+\/photos\/[\w-]+$/.test(photo.name) ? photo.name : undefined;
+    photo && photo.name.length <= 1000 && /^places\/[\w-]+\/photos\/[\w-]+$/.test(photo.name)
+      ? photo.name
+      : undefined;
 
   const tags = [
     cuisine ?? truncate(typeLabel.replace(/ restaurant$/i, ''), 24),

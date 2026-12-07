@@ -100,6 +100,15 @@ describe('toCard', () => {
     expect(mapped.facts).toMatchObject({ priceLevel: 2, vegetarian: true, cuisine: 'Thai' });
   });
 
+  it('keeps real-length photo references (~460 chars), and never drops a place over one', () => {
+    const long = `places/FakePlaceThai001/photos/${'A'.repeat(430)}`;
+    const withLong = toCard({ ...thai!, photos: [{ name: long }] })!;
+    expect(withLong.card.place?.photoName).toBe(long);
+    const absurd = toCard({ ...thai!, photos: [{ name: `places/x/photos/${'A'.repeat(2000)}` }] })!;
+    expect(absurd).not.toBeNull();
+    expect(absurd.card.place?.photoName).toBeUndefined();
+  });
+
   it('falls back to Google’s type name, and drops places without a Maps link', () => {
     expect(toCard(steak!)!.card.tags).toEqual(['Steak House', '$$$$', '★ 4.4']);
     expect(toCard(noLink!)).toBeNull();

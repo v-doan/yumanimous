@@ -31,9 +31,10 @@ export const CardSchema = z.object({
        * through the API (`/api/sessions/:code/photos/:cardId`) only when a phone shows
        * the card, so unseen cards cost nothing, and the key never reaches a browser.
        */
+      // Google's photo names run to ~460 characters (measured), so leave room.
       photoName: z
         .string()
-        .max(400)
+        .max(1000)
         .regex(/^places\/[\w-]+\/photos\/[\w-]+$/)
         .optional(),
     })
