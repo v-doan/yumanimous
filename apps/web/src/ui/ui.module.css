@@ -81,6 +81,14 @@
   transform: scale(0.97);
 }
 
+/* A link styled as a button (e.g. "Open in Google Maps") looks and centres like one. */
+a.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 .button:focus-visible {
   outline: 3px solid var(--color-text);
   outline-offset: 3px;
