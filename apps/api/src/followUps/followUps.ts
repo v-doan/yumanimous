@@ -1,4 +1,4 @@
-import type { Card, RecipeIngredient, ShoppingLine } from '@yumanimous/shared';
+import type { Card, RecipeIngredient, SessionMode, ShoppingLine } from '@yumanimous/shared';
 import type { AiRunner } from '../ai/aiRunner.js';
 import type { FollowUpAgent, ScaledIngredient } from '../ai/followUpAgents.js';
 import { checkPick, fallbackPick, type Contender } from './mediator.js';
@@ -24,6 +24,8 @@ export interface MediationRequest {
   /** Every card with its yums, most first (see `contenders`). */
   contenders: Contender[];
   memberCount: number;
+  /** What the cards are: recipes (cook-in) or restaurants (eat-out). Wording only. */
+  mode?: SessionMode;
 }
 
 export interface Mediation {
@@ -144,6 +146,7 @@ export class FollowUpService implements FollowUps {
     sessionCode,
     contenders,
     memberCount,
+    mode = 'cook-in',
   }: MediationRequest): Promise<Mediation | null> {
     const fallback = () => {
       const pick = fallbackPick(contenders, memberCount);
@@ -154,7 +157,7 @@ export class FollowUpService implements FollowUps {
     if (!ai || !(await ai.runner.withinBudget(sessionCode, 'mediator'))) return fallback();
 
     const outcome = await ai.runner.run(sessionCode, 'mediator', this.mediatorTimeoutMs, (signal) =>
-      ai.agent.pickCompromise({ sessionCode, signal }),
+      ai.agent.pickCompromise({ sessionCode, mode, signal }),
     );
     if (!outcome) return fallback();
 

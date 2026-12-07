@@ -36,7 +36,13 @@ import { RecipeDeckSource } from '../src/deck/recipeDeckSource.js';
 import { contenders } from '../src/followUps/mediator.js';
 import { PostgresSessionStore } from '../src/sessions/postgresSessionStore.js';
 import { SessionService } from '../src/sessions/sessionService.js';
-import { deckCases, mediatorCases, shoppingCases, type DeckCase } from './cases.js';
+import {
+  deckCases,
+  evalRestaurants,
+  mediatorCases,
+  shoppingCases,
+  type DeckCase,
+} from './cases.js';
 import { gradeDeck, gradeMediator, gradeShopping, type Facts } from './graders.js';
 import { renderResults, type CaseResult } from './report.js';
 
@@ -61,7 +67,12 @@ const pick = <T extends { id: string }>(cases: T[]) =>
 const pool = createPool(url);
 const readOnly = createPool(url, { readOnly: true });
 const store = new PostgresSessionStore(pool);
-const service = new SessionService({ store, deckSource: staticRecipeDeck });
+const service = new SessionService({
+  store,
+  deckSource: staticRecipeDeck,
+  // Eat-out cases use made-up restaurants: no Google call, nothing real kept.
+  placesDeckSource: { mode: 'eat-out', buildDeck: async () => evalRestaurants },
+});
 const aiLog = new PostgresAiCallLog(pool);
 const sessionServer = () => createSessionServer({ pool: readOnly });
 const deckAgent = new ClaudeDeckAgent({ model, createSessionServer: sessionServer });
@@ -71,8 +82,16 @@ const followUps = new ClaudeFollowUpAgent({ model, createSessionServer: sessionS
 async function withSession<T>(
   members: { name: string; rules: object }[],
   fn: (code: string, memberIds: string[]) => Promise<T>,
+  mode: 'cook-in' | 'eat-out' = 'cook-in',
 ): Promise<T> {
-  const host = await service.create({ hostName: members[0]!.name, matchRule: 'everyone' });
+  const host = await service.create({ hostName: members[0]!.name, matchRule: 'everyone', mode });
+  if (mode === 'eat-out') {
+    await service.setPlace(host.code, host.memberId, {
+      where: { kind: 'area', text: 'Testville' },
+      radiusKm: 3,
+      openNow: false,
+    });
+  }
   try {
     const ids = [host.memberId];
     for (const m of members.slice(1)) ids.push((await service.join(host.code, m.name)).memberId);
@@ -245,41 +264,45 @@ async function runDeck(c: DeckCase, pools: Pools): Promise<CaseResult> {
 // ---------------------------------------------------------------- mediator
 
 async function runMediator(c: (typeof mediatorCases)[number]): Promise<CaseResult> {
-  return withSession(c.members, async (code, memberIds) => {
-    await service.start(code, memberIds[0]!);
-    const { session } = await groupOf(code);
-    for (const [i, card] of session.deck.entries()) {
-      for (const [m, memberId] of memberIds.entries()) {
-        const direction = c.yums[i]?.includes(m) ? 'like' : 'skip';
-        await service.swipe(code, memberId, { cardId: card.id, direction });
+  return withSession(
+    c.members,
+    async (code, memberIds) => {
+      await service.start(code, memberIds[0]!);
+      const { session } = await groupOf(code);
+      for (const [i, card] of session.deck.entries()) {
+        for (const [m, memberId] of memberIds.entries()) {
+          const direction = c.yums[i]?.includes(m) ? 'like' : 'skip';
+          await service.swipe(code, memberId, { cardId: card.id, direction });
+        }
       }
-    }
-    const after = (await groupOf(code)).session;
-    const ranked = contenders(after.deck, after.swipes, memberIds, after.matchRule);
+      const after = (await groupOf(code)).session;
+      const ranked = contenders(after.deck, after.swipes, memberIds, after.matchRule);
 
-    const t0 = Date.now();
-    const { pick, usage } = await followUps.pickCompromise({
-      sessionCode: code,
-      signal: AbortSignal.timeout(90_000),
-    });
-    const ms = Date.now() - t0;
-    const grade = gradeMediator(
-      pick,
-      ranked,
-      c.forbidden,
-      c.members.map((m) => m.name),
-    );
-    await log(code, usage, ms, grade.accepted);
-    return {
-      job: 'mediator',
-      id: c.id,
-      title: c.title,
-      pass: grade.accepted && grade.problems.length === 0,
-      costUsd: usage.costUsd,
-      ms,
-      grade,
-    };
-  });
+      const t0 = Date.now();
+      const { pick, usage } = await followUps.pickCompromise({
+        sessionCode: code,
+        signal: AbortSignal.timeout(90_000),
+      });
+      const ms = Date.now() - t0;
+      const grade = gradeMediator(
+        pick,
+        ranked,
+        c.forbidden,
+        c.members.map((m) => m.name),
+      );
+      await log(code, usage, ms, grade.accepted);
+      return {
+        job: 'mediator',
+        id: c.id,
+        title: c.title,
+        pass: grade.accepted && grade.problems.length === 0,
+        costUsd: usage.costUsd,
+        ms,
+        grade,
+      };
+    },
+    c.mode,
+  );
 }
 
 // ---------------------------------------------------------------- shopping

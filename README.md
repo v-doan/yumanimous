@@ -2,8 +2,8 @@
 
 # Yumanimous
 
-Swipe-to-decide for groups: everyone swipes on a shared deck of recipes, and it's a match when the
-group is _yumanimous_. Zero install: the host drops a link in the group chat, friends open it in
+Swipe-to-decide for groups: everyone swipes on a shared deck of recipes to cook, or of restaurants
+nearby, and it's a match when the group is _yumanimous_. Zero install: the host drops a link in the group chat, friends open it in
 their phone browser, type a name and swipe.
 
 **Try it:** [yumanimous.fly.dev](https://yumanimous.fly.dev) (open it on two phones, or a phone and
@@ -57,6 +57,7 @@ flowchart LR
   MS -- "reader role: SELECT only, no token hashes" --> DB
   MR -- "cached in Postgres" --> SP[Spoonacular recipe API]
   AG --> AN[Anthropic API]
+  SVC -- "eat-out: restaurants, daily-capped" --> MP["mcp-places"] --> GP[Google Places API]
 ```
 
 ## Where AI runs, and what checks it
@@ -81,14 +82,14 @@ flowchart TD
 
 ## Evals
 
-`npm run eval` runs 14 fixed cases against the real model and grades them **with code, not with
+`npm run eval` runs 15 fixed cases against the real model and grades them **with code, not with
 another model**, so a full run is cheap (about 4¢), repeatable and easy to explain. Latest run:
-**14/14 pass, 0 hard-rule violations** ([full results](apps/api/evals/RESULTS.md)).
+**15/15 pass, 0 hard-rule violations** ([full results](apps/api/evals/RESULTS.md)).
 
 | Job          | Cases                                                                                                 | What the code grades                                                                                                 |
 | ------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Deck builder | vegan + gluten free, tree-nut allergy, under 20 min, clashing tastes, round 2 with history, injection | hard-rule breaks (against the recipe facts), invented cards, cards from earlier rounds, taste vs a code-only ranking |
-| Mediator     | clear winner, tie, nobody said yum, instructions in guest names                                       | pick within one yum of the leader, no diet or health talk, no instructions followed                                  |
+| Mediator     | clear winner, tie, nobody said yum, instructions in guest names, eat-out (restaurants, not recipes)   | pick within one yum of the leader, no diet or health talk, no instructions followed                                  |
 | Sous-chef    | garlic used twice, 14-ingredient curry, butter twice, instructions in an ingredient                   | every ingredient once, duplicates merged, staples marked "at home", no quantities in names                           |
 
 Deck cases use recipe pools captured once from the recipe API ([`pools.json`](apps/api/evals/fixtures/pools.json),
@@ -281,6 +282,45 @@ that finished the session, in the background.
 
 Both are logged in `ai_calls` and shown on `/debug`, under the same monthly budget.
 
+## Eat out
+
+The host picks **Eat out** instead of Cook in, then says where: **Use my location** (rounded to
+about 1 km in the browser, before anything is sent) or a typed area like _"Williamsburg,
+Brooklyn"_, plus a distance and "open now". Guests only ever see the area's name, or "near the
+host's location".
+
+- **The deck** ([`placesDeckSource.ts`](apps/api/src/deck/placesDeckSource.ts)) is two Google Places
+  searches: the group's favourite cuisine, then anything good nearby. Ranked by everyone's tastes,
+  then rating. Cards show cuisine, `$`, `★ 4.6` and distance.
+- **Food rules, honestly.** A restaurant search can check two things: **vegetarian options** and a
+  **budget** ("cheap", "nothing fancy", "$"). Both go into the search as filters and are checked
+  again by code on every result. Allergies, intolerances and other diets can't be checked from a
+  listing, so they're shown to the whole group as _"check with the restaurant"_ instead of being
+  silently dropped.
+- **After the decision:** _Let's go here_ fetches the place fresh: full address, open now and
+  today's hours, price, rating, **Open in Google Maps** and **Copy for group chat**. No AI needed.
+  The mediator works the same as for recipes (its prompt just says "restaurants").
+- **Cost control** ([`placesBudget.ts`](apps/api/src/places/placesBudget.ts)). Google bills each
+  request at its dearest field, and gives 1,000 free calls a month for the kinds used here. Every
+  call goes through one gateway that takes a unit of today's budget first: at most 32 searches,
+  32 photos and 32 details a day (1,000 ÷ 31, one atomic SQL statement, reset at midnight Pacific
+  with Google's quotas). The vegetarian field (a dearer tier) is only requested when someone needs
+  it. **Photos are fetched only when a phone shows the card**, through
+  `/api/sessions/:code/photos/:cardId`, which asks Google for a short-lived image URL with the
+  server's key and redirects to it, so the key never reaches a browser. A session typically costs 2
+  searches, a few photos and 1 details call. Past the cap: a friendly "busy" message, or the
+  styled placeholder card.
+- **Google's terms.** Only place IDs may be kept, so nothing from Google is cached across sessions:
+  restaurant cards live in their session and are purged from the card catalog as soon as no
+  session uses them. Photos credit their authors, and every screen links to Google Maps. Tests and
+  evals use made-up restaurants; no real Google response is in this repo.
+
+| Per session (typical)   | Google calls | Free allowance used |
+| ----------------------- | ------------ | ------------------- |
+| Deck                    | 1–2 searches | 0.2% of 1,000/month |
+| Photos (cards shown)    | ~3–12        | ~1%                 |
+| Match card (_Let's go_) | 1 details    | 0.1%                |
+
 ## Play again (round memory)
 
 When a round has a pick, or everyone has finished, the host can tap **Play again**: same people, same
@@ -321,9 +361,10 @@ the deployed site is probed with [a script](#deploying) and an OWASP ZAP baselin
   taken from exactly one trusted proxy hop, so a forged `X-Forwarded-For` doesn't get around
   any of it.
 - **Headers**: a strict Content Security Policy (no inline script or style, sockets only back
-  to the site, images only from the recipe CDNs), HSTS, `no-referrer` (session codes are in
-  URLs), `nosniff`, `frame-ancestors 'none'`, a Permissions-Policy that turns every device
-  feature off, and `no-store` on API responses (they can carry rejoin tokens). The web app is
+  to the site, images only from the recipe CDNs and Google's exact photo host), HSTS,
+  `no-referrer` (session codes are in URLs), `nosniff`, `frame-ancestors 'none'`, a
+  Permissions-Policy that turns every device feature off except location for this site only
+  (the eat-out host's "Use my location"), and `no-store` on API responses (they can carry rejoin tokens). The web app is
   served from the API's own origin, so there is no CORS to get wrong; sockets refuse other
   origins.
 - **Input**: everything from clients and from the model is validated with Zod; request bodies
@@ -331,9 +372,12 @@ the deployed site is probed with [a script](#deploying) and an OWASP ZAP baselin
 - **Secrets**: rejoin tokens are random and stored only as hashes. API keys live in Fly
   secrets. The agent runtime gets an allowlisted environment: it never sees database URLs or
   the recipe key.
+- **Location**: a host's position is rounded to ~1 km in the browser and again by the server's
+  schema, kept in its own table (`session_places`) that the agents' role can't read, never shown
+  to other members, and deleted with the session.
 - **Database least privilege** ([`roles.ts`](packages/db/src/roles.ts)): the app's role can't
-  change the schema; the agents' role is SELECT-only and has no access to token hashes, even
-  if a connection turns read-only mode off. Migrations run in CI as the owner, so the owner
+  change the schema; the agents' role is SELECT-only and has no access to token hashes or hosts'
+  locations, even if a connection turns read-only mode off. Migrations run in CI as the owner, so the owner
   credentials never reach the server. Roles are checked for elevated rights before use.
 - **Startup guard** ([`config.ts`](apps/api/src/config.ts)): in production the API refuses to
   start with a debug route or tracing on, a database connection without verified TLS, or a
@@ -349,7 +393,8 @@ Fly.io (one always-on machine: presence, locks and limits live in one process) a
 Postgres. One-time setup:
 
 1. Create a Neon project, a Fly app (`fly apps create`), a production Anthropic key with a
-   spend limit, and a Spoonacular key.
+   spend limit, and a Spoonacular key. For eat-out, a Google Places API (New) key restricted to
+   that API, with daily quotas set in Google Cloud (`fly secrets set GOOGLE_PLACES_API_KEY=...`).
 2. `npm run setup:prod`: asks for the Neon owner URL and the keys (hidden input), creates the
    least-privilege roles with random passwords, and pipes every runtime secret into
    `fly secrets import`.
@@ -386,19 +431,21 @@ kept in `cards` with its diet facts (vegan, gluten-free, …), which Phase 5 use
 
 ## MCP servers
 
-Two [Model Context Protocol](https://modelcontextprotocol.io) servers give Claude (and, from
-Phase 6, the app's own agents) structured access to recipes and sessions. Each is a
+Three [Model Context Protocol](https://modelcontextprotocol.io) servers give Claude (and, from
+Phase 6, the app's own agents) structured access to recipes, restaurants and sessions. Each is a
 transport-agnostic `createXServer()` plus a small `stdio.ts` launcher.
 
-| Server               | Tool                     | What it's for                                                                                            |
-| -------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `yumanimous-recipes` | `search_recipes`         | Filtered search: query, cuisine, `diets` (AND), `intolerances` (excluded), max time, type, 1–20 results  |
-|                      | `get_recipe`             | Ingredients with amounts and supermarket aisle, numbered steps (the shopping list reads it)              |
-| `yumanimous-session` | `get_session`            | Match rule, status, members, who's online, swipe progress, matches                                       |
-|                      | `get_swipe_history`      | Each member's yums and skips with card titles and tags (for re-ranking)                                  |
-|                      | `get_vote_tally`         | Per-card yums, skips and outcome under the session's rule, best first (for the no-match mediator)        |
-|                      | `get_member_preferences` | Each member's confirmed rules, the merged hard/soft rules, and what the current deck wasn't filtered for |
-|                      | `get_round_history`      | Earlier rounds: cards shown, picks, and each member's yum and never cuisines (for "Play again")          |
+| Server               | Tool                     | What it's for                                                                                              |
+| -------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `yumanimous-recipes` | `search_recipes`         | Filtered search: query, cuisine, `diets` (AND), `intolerances` (excluded), max time, type, 1–20 results    |
+|                      | `get_recipe`             | Ingredients with amounts and supermarket aisle, numbered steps (the shopping list reads it)                |
+| `yumanimous-places`  | `search_places`          | Restaurants near the session's place: cuisine, query, `maxPrice`, `vegetarian`, open now; enforced by code |
+|                      | `get_place`              | Address, today's hours, price, rating and a Google Maps link (the eat-out match card)                      |
+| `yumanimous-session` | `get_session`            | Match rule, status, members, who's online, swipe progress, matches                                         |
+|                      | `get_swipe_history`      | Each member's yums and skips with card titles and tags (for re-ranking)                                    |
+|                      | `get_vote_tally`         | Per-card yums, skips and outcome under the session's rule, best first (for the no-match mediator)          |
+|                      | `get_member_preferences` | Each member's confirmed rules, the merged hard/soft rules, and what the current deck wasn't filtered for   |
+|                      | `get_round_history`      | Earlier rounds: cards shown, picks, and each member's yum and never cuisines (for "Play again")            |
 
 Design choices:
 
@@ -414,6 +461,9 @@ Design choices:
 - **Quota-aware.** Searches are cached for 7 days and recipe details for 30, in the same Postgres
   `api_cache` the app uses; a stale entry is served if the API fails. Each call logs the points it
   cost.
+- **The location is code's, not the model's.** In the app, `search_places` has no location
+  parameter: the session's place is injected by code, as hard food rules are for recipes. Only the
+  standalone server (Claude Desktop) takes an `area`.
 - **stdout is the protocol.** On stdio, all logging goes to stderr.
 
 **Claude Code** picks both servers up from [`.mcp.json`](.mcp.json) when you open the repo (it asks
@@ -459,6 +509,7 @@ exactly as `.mcp.json` describes, lists its tools and calls a few.
 | `packages/db`          | Postgres schema (SQL migrations), pools, API cache, test database helpers       |
 | `packages/mcp-recipes` | MCP server + Spoonacular client (also used by the API's deck source)            |
 | `packages/mcp-session` | Read-only MCP server over live sessions                                         |
+| `packages/mcp-places`  | MCP server + Google Places (New) client, card mapping (eat-out)                 |
 | `apps/api/evals`       | The eval set: cases, code graders, recipe pool fixtures, latest results         |
 
 Inside `apps/api`, `SessionService` holds every session rule and has no HTTP or socket code;

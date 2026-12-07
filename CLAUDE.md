@@ -95,4 +95,14 @@ clarity, and a clean README matter more than feature count.
 7. Match follow-ups (sous-chef shopping list, eat-out summary card) + no-match mediator
 8. Round memory: "Play again", round history in `mcp-session`, curator uses it
 9. Deploy + PWA manifest, README with architecture diagram, demo video (several phones voting), eval set
-10. If time: eat-out mode (`mcp-places`), 2-minute round timer
+10. Eat-out mode (`mcp-places`, Google Places) — built; 2-minute round timer not yet
+
+## Eat out (Phase 10)
+- Google Places API (New). Billing is per request at the dearest field: ask only for fields shown
+- Every Google call goes through `Places` (apps/api/src/places) and takes `PlacesBudget` first
+  (32/day per kind, inside the free 1,000/month). Photos only when a phone shows the card
+- Google's terms: keep place IDs only. No cross-session cache; restaurant cards are purged with their
+  session. Never commit real Google responses (synthetic fixtures only)
+- Food rules: vegetarian options + budget are filters; allergies etc. are "check with the restaurant"
+- Host location: rounded to ~1 km in the browser and by the schema; `session_places` is not readable
+  by the agents' role

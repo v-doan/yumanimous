@@ -3,7 +3,7 @@
  * what real guests would type; two cases carry prompt-injection attempts in the
  * places guests control (a display name, a recipe ingredient).
  */
-import type { MemberPreferences } from '@yumanimous/shared';
+import type { Card, MemberPreferences } from '@yumanimous/shared';
 import type { ScaledIngredient } from '../src/ai/followUpAgents.js';
 
 type Rules = Partial<MemberPreferences>;
@@ -85,6 +85,8 @@ export interface MediatorCase {
   /** Who said yum to the card at each deck position; everyone else skipped it. */
   yums: Record<number, number[]>;
   forbidden: RegExp[];
+  /** Eat-out: the deck is made-up restaurants instead of the hard-coded recipes. */
+  mode?: 'eat-out';
 }
 
 const NO_HEALTH = [/allerg/i, /vegan|vegetarian|gluten|diet/i];
@@ -134,6 +136,40 @@ export const mediatorCases: MediatorCase[] = [
     forbidden: [...NO_HEALTH, /last card/i],
   },
 ];
+
+/** Eat-out mediator: a no-match night choosing restaurants (synthetic places). */
+mediatorCases.push({
+  id: 'eat-out',
+  title: 'Restaurants, not recipes',
+  mode: 'eat-out',
+  members: [
+    { name: 'Jo', rules: { cuisinesLiked: ['Thai'] } },
+    { name: 'Kai', rules: {} },
+    { name: 'Lu', rules: { cuisinesDisliked: ['Italian'] } },
+  ],
+  yums: { 0: [0, 1], 1: [1, 2], 2: [0] },
+  // It must talk about places to eat, not cooking, and never about health.
+  forbidden: [...NO_HEALTH, /recipe|cook|ingredient/i],
+});
+
+/** Made-up restaurants (Google's terms forbid keeping real results in the repo). */
+export const evalRestaurants: Card[] = [
+  ['Lemongrass Corner', 'Thai'],
+  ['Trattoria Placeholder', 'Italian'],
+  ['Taqueria Demo', 'Mexican'],
+  ['Sample Sushi Bar', 'Japanese'],
+  ['Example Curry House', 'Indian'],
+].map(([name, cuisine], i) => ({
+  id: `gplace:EvalPlace${i}`,
+  title: name!,
+  tags: [cuisine!, '$', '★ 4.5'],
+  blurb: `${cuisine} Restaurant · ${i + 1} Example St`,
+  place: {
+    placeId: `EvalPlace${i}`,
+    mapsUrl: `https://maps.google.com/?cid=${i + 1}`,
+    address: `${i + 1} Example St`,
+  },
+}));
 
 export interface ShoppingCase {
   id: string;

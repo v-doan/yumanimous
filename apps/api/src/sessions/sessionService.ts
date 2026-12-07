@@ -651,6 +651,7 @@ export class SessionService {
       sessionCode: code,
       contenders: contenders(session.deck, session.swipes, memberIds, session.matchRule),
       memberCount: memberIds.length,
+      mode: session.mode,
     });
     if (!result) return;
     await this.update(

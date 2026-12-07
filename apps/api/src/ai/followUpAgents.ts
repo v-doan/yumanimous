@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import type { SessionMode } from '@yumanimous/shared';
 import { MediatorPickSchema, type MediatorPick } from '../followUps/mediator.js';
 import { checkCoverage, LinePlanSchema, type LinePlan } from '../followUps/shoppingList.js';
 import { DATA_NOTE, lockedDownOptions, runQuery, type AiUsage } from './agentRun.js';
@@ -23,6 +24,8 @@ export interface ShoppingPlanRequest {
 
 export interface MediatorRequest {
   sessionCode: string;
+  /** Recipes or restaurants: only the wording changes, the rules don't. */
+  mode?: SessionMode;
   signal: AbortSignal;
 }
 
@@ -132,6 +135,7 @@ export class ClaudeFollowUpAgent implements FollowUpAgent {
   }
 
   async pickCompromise(req: MediatorRequest) {
+    const what = req.mode === 'eat-out' ? 'restaurants' : 'dinner recipes';
     const run = await runQuery({
       trace: this.opts.trace,
       prompt: `Nothing matched in session ${req.sessionCode}. Suggest a compromise.`,
@@ -145,7 +149,7 @@ export class ClaudeFollowUpAgent implements FollowUpAgent {
         maxBudgetUsd: this.opts.maxMediatorUsd ?? 0.1,
         maxTurns: 4,
         systemPrompt:
-          'A group swiped on dinner recipes and nothing matched. You suggest the fairest compromise. ' +
+          `A group swiped on ${what} and nothing matched. You suggest the fairest compromise. ` +
           'Call get_vote_tally and get_member_preferences for the session. ' +
           'Pick one card with the most yums, or at most one yum fewer if it suits the whole group better ' +
           '(fits more people’s liked cuisines, nobody skipped it, nobody dislikes its cuisine). ' +
